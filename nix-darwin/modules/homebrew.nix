@@ -82,6 +82,8 @@ let
     "vulkan-loader"
     "vulkan-headers"
     "molten-vk"
+    # polaris の rl の物理 (MuJoCo-MLX-Cpp の MKX) が実行時に glslangValidator でシェーダをコンパイルするため
+    "glslang"
     "glfw"
     "glew"
     "freetype"
