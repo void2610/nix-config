@@ -18,6 +18,8 @@ let
   logPath = "${homeDir}/Library/Logs/quartetto-conductor.log";
   # remote-control がフォルダごとに最後のセッションを記録する場所 (~/.claude/projects/<パスの / を - にしたもの>)
   bridgePointer = "${homeDir}/.claude/projects/${builtins.replaceStrings [ "/" ] [ "-" ] repoDir}/bridge-pointer.json";
+  # つなぎ直しを試したセッションと、続けて失敗した回数と、試した時刻
+  resumeState = "${homeDir}/.local/share/quartetto/conductor-resume";
 
   # 信頼ダイアログが書く値そのもの。無いと remote-control のセッションが信頼の確認で止まる
   trustDefaults = builtins.toJSON {
@@ -120,15 +122,43 @@ let
       log "$plugin が入っていないため、Conductor を起動しません"
       exit 1
     fi
-    # 前回のセッションの記録が残っていると、アーカイブ済みのセッションにつなぎ直そうとして起動に失敗する
-    if [ -f ${bridgePointer} ]; then
-      /bin/mv ${bridgePointer} "${bridgePointer}.bak-$(/bin/date +%s)"
-      log "前回のセッションの記録を退避しました"
+    # 起動し直しで会話と文脈を失わないよう、前回のセッションにつなぎ直す。新しいセッションは、つなぎ直せないときだけ作る
+    sid=$(${pkgs.jq}/bin/jq -r '.sessionId // empty' ${bridgePointer} 2>/dev/null)
+    if [ -n "$sid" ]; then
+      # 止めた前の remote-control がフォルダを離すまで数分かかることがあり、その間の起動の失敗はつなぎ直しの失敗に数えない
+      prev_pid=$(${pkgs.jq}/bin/jq -r '.pid // empty' ${bridgePointer} 2>/dev/null)
+      if [ -n "$prev_pid" ] && [ "$prev_pid" != "$$" ] && /bin/ps -p "$prev_pid" -o command= 2>/dev/null | /usr/bin/grep -q "remote-control"; then
+        log "前の Conductor (pid $prev_pid) がまだ動いているため、止まるのを待ちます"
+        /bin/sleep 30
+        exit 1
+      fi
+      last_sid="" fails="" last_at=""
+      read -r last_sid fails last_at 2>/dev/null < ${resumeState}
+      now=$(/bin/date +%s)
+      # 5 分もたずに落ちた起動は、つなぎ直しの失敗とみなす (アーカイブ済み・見つからない・Hub に届かない)
+      if [ "$last_sid" = "$sid" ] && [ $((now - ''${last_at:-0})) -lt 300 ]; then
+        fails=$((''${fails:-0} + 1))
+      else
+        fails=0
+      fi
+      if [ "$fails" -ge 3 ]; then
+        /bin/mv ${bridgePointer} "${bridgePointer}.bak-$now"
+        /bin/rm -f ${resumeState}
+        log "セッション $sid に 3 回続けてつなぎ直せなかったため、記録を退避して新しいセッションを作ります"
+        sid=""
+      else
+        echo "$sid $fails $now" > ${resumeState}
+      fi
     fi
 
-    log "Conductor を起動します"
     # bash 自身は書類フォルダの中身を読めない (LaunchAgent で ls が Operation not permitted) ため、cd は claude に置き換わる直前に行う
     cd ${repoDir} || exit 1
+    if [ -n "$sid" ]; then
+      log "前回のセッション $sid につなぎ直します"
+      # 記録が 4 時間より古いと失敗する --continue は使わない。環境が期限切れだと本体が新しいセッションを作るため名前も渡す
+      exec "$claude" remote-control --permission-mode bypassPermissions --session-id "$sid" --name Conductor --settings ${conductorSettings}
+    fi
+    log "Conductor を新しいセッションで起動します"
     # --spawn session が無いと人間のアプリにフォルダが出ず、セッションを始められない
     exec "$claude" remote-control --permission-mode bypassPermissions --spawn session --name Conductor --settings ${conductorSettings}
   '';
