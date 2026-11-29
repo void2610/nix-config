@@ -39,6 +39,8 @@ let
         "quartetto-conductor@synced" = false;
         "quartetto-conductor@quartetto" = true;
       };
+      # artifact-archive の mod は Artifact の元を claude-artifacts に置かせるため、そこを Artifact が読める作業フォルダにする
+      permissions.additionalDirectories = [ "${homeDir}/Documents/claude-artifacts" ];
     }
   );
 
