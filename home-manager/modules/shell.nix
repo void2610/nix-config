@@ -25,6 +25,8 @@ in
     # macOS の lazygit はデフォルトで ~/Library/Application Support/lazygit を見るので、
     # LG_CONFIG_FILE で dotfiles 側を明示的に読み込ませる。
     LG_CONFIG_FILE = "${homeDir}/.config/lazygit/config.yml";
+    # macOS の sops は既定で ~/Library/Application Support を探し、sops-nix と同じこの鍵を見つけられないため
+    SOPS_AGE_KEY_FILE = "${homeDir}/.config/sops/age/keys.txt";
   };
 
   programs.direnv = {
