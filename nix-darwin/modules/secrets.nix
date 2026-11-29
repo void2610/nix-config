@@ -69,6 +69,14 @@ in
         # 漏れるとトンネルを乗っ取られるため、他ユーザーから読めないようにする
         mode = "600";
       };
+
+      # Hub と Console のデプロイは m1 の Conductor が wrangler で行うため、server にだけ配る (設計正典 6.11)
+      cloudflare_api_token = {
+        # Conductor は利用ユーザーの LaunchAgent で動くので、そのユーザーが読めるようにする
+        owner = username;
+        # Workers と D1 を書き換えられる鍵なので、他ユーザーから読めないようにする
+        mode = "600";
+      };
     }
     // lib.optionalAttrs signsApps {
       apple_development_p12 = {
