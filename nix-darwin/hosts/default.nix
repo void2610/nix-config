@@ -13,6 +13,15 @@ let
         ../modules/gui-app-path.nix
         # Strix を server と同じ開発用証明書で署名する
         ../modules/apple-development-signing.nix
+        # Remote Control のコンピューターとして使うため、Claude デスクトップアプリを常駐させる
+        ../modules/claude-desktop.nix
+        # Tailscale SSH で外から入れるよう、GUI 版ではなく tailscaled 常駐にする。
+        ../modules/tailscale.nix
+        # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
+        ../modules/quartetto-relay.nix
+        { quartetto.relay.host = "m5"; }
+        # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
+        ../modules/darwin-rebuild-sudo.nix
       ];
     };
 
@@ -28,8 +37,7 @@ let
       username = "shuya";
       profile = "server";
       extraModules = [
-        # server だけは GUI 版ではなく tailscaled 常駐に切り替える。
-        # Tailscale SSH を受けたい要件を work/game に漏らさないため、ホスト限定で読む。
+        # Tailscale SSH を受けるため、GUI 版ではなく tailscaled 常駐にする。
         ../modules/tailscale.nix
         ../modules/power-server.nix
         ../modules/github-runner-server.nix
@@ -43,6 +51,15 @@ let
         ../modules/strix-nightly-install-server.nix
         # shinkyo の画面を Cloudflare Tunnel で公開する
         ../modules/cloudflared-server.nix
+        # Remote Control のコンピューターとして使うため、Claude デスクトップアプリを常駐させる
+        ../modules/claude-desktop.nix
+        # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m1
+        ../modules/quartetto-relay.nix
+        { quartetto.relay.host = "m1"; }
+        # quartetto の Conductor を m1 のローカルで常駐させる (R-37、FIX-32)。中継モジュールのトークンを使う
+        ../modules/quartetto-conductor.nix
+        # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
+        ../modules/darwin-rebuild-sudo.nix
       ];
     };
   };

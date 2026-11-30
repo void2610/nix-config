@@ -5,6 +5,7 @@
   nix-homebrew,
   sops-nix,
   nix-openclaw,
+  quartetto,
   commonNixpkgsConfig,
   commonOverlays,
 }:
@@ -72,6 +73,12 @@ let
       inherit system;
       specialArgs = {
         profile = cfg.profile;
+        # quartetto の flake が出す中継エージェント (RL-10)。モジュールから使う
+        quartettoRelayAgent = quartetto.packages.${system}.relay-agent;
+        # quartetto の flake が出す qt-gui-run (FIX-27)。モジュールから使う
+        quartettoQtGuiRun = quartetto.packages.${system}.qt-gui-run;
+        # quartetto の flake が出す qt-relay (FIX-32)。m1 の Conductor が m5 への ssh に使う
+        quartettoQtRelay = quartetto.packages.${system}.qt-relay;
       };
       modules = [
         nixpkgsModule

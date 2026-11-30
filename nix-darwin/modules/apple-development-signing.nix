@@ -30,8 +30,8 @@ let
       exit 1
     fi
 
-    # 証明書の書き出し元のホストには Xcode が作った同じ ID があるため、どのキーチェーンにも無いときだけ入れる
-    identities=$(security find-identity -p codesigning)
+    # 証明書の書き出し元のホストには Xcode が作った同じ ID があるため、有効な ID としてどのキーチェーンにも無いときだけ入れる (中間証明書が無く無効なまま残った ID は入れ直す)
+    identities=$(security find-identity -v -p codesigning)
     if [[ $identities != *"$sha1"* ]]; then
       # 証明書を差し替えたときに古い ID を残さないよう、キーチェーンごと作り直す
       security delete-keychain ${keychain} 2>/dev/null || true

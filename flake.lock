@@ -189,6 +189,26 @@
         "type": "github"
       }
     },
+    "quartetto": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795866082,
+        "narHash": "sha256-IH6nXz6/9jDLMd6L486kQjIQR3/s+RaOGxFrYIOQOhg=",
+        "ref": "refs/heads/main",
+        "rev": "919bc3b67b7e03f43e435774d3d61aa516397ce7",
+        "revCount": 60,
+        "type": "git",
+        "url": "ssh://git@github.com/void2610/quartetto.git"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/void2610/quartetto.git"
+      }
+    },
     "root": {
       "inputs": {
         "home-manager": "home-manager",
@@ -196,6 +216,7 @@
         "nix-homebrew": "nix-homebrew",
         "nix-openclaw": "nix-openclaw",
         "nixpkgs": "nixpkgs_2",
+        "quartetto": "quartetto",
         "sops-nix": "sops-nix"
       }
     },
