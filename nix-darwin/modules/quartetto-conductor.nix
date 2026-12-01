@@ -220,6 +220,27 @@ in
     };
   };
 
+  # Homebrew が claude を入れ替えると、動いている Conductor は書類フォルダを読めなくなる (macOS の許可が古い本体に付くため)。
+  # 本体の差し替えを見張り、新しい本体で起動し直させる
+  launchd.user.agents.quartetto-conductor-claude-watch = {
+    serviceConfig = {
+      ProgramArguments = [
+        "/bin/sh"
+        "-c"
+        # 入れ替えの途中で起こさないよう、差し替えが終わるまで待ってから起動し直す
+        "/bin/sleep 20; /bin/launchctl kickstart -k gui/$(/usr/bin/id -u)/org.nixos.quartetto-conductor"
+      ];
+      WatchPaths = [
+        "/opt/homebrew/bin/claude"
+        "/opt/homebrew/Caskroom/claude-code@latest"
+      ];
+      RunAtLoad = false;
+      LimitLoadToSessionType = "Aqua";
+      StandardOutPath = logPath;
+      StandardErrorPath = logPath;
+    };
+  };
+
   # ssh の ProxyCommand は zsh -c で動き /etc/zshenv が PATH を作り直すため、作り直し後も残る ~/.local/bin に qt-relay を置く (RL-07)
   system.activationScripts.postActivation.text = lib.mkAfter ''
     /bin/mkdir -p ${homeDir}/.local/bin
