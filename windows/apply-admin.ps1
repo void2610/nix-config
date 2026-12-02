@@ -37,6 +37,9 @@ Set-ItemProperty -Path $wu -Name SmartActiveHoursState -Value 0 -Type DWord
 Write-WinhostLog $log "windows update: active hours $($cfg.ActiveHours.Start)-$($cfg.ActiveHours.End)"
 
 # 3. パッケージ: winget で宣言の一覧どおりに揃える。入っているものは飛ばす
+# winget はパイプ先へ UTF-8 で出すが、日本語環境の既定 (CP932) で読むとログが文字化けするので、この間だけ UTF-8 で受ける
+$prevEncoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 foreach ($id in $cfg.Packages) {
   $null = & winget list --id $id --exact --accept-source-agreements --disable-interactivity 2>&1
   if ($LASTEXITCODE -eq 0) { Write-WinhostLog $log "winget: $id already installed"; continue }
@@ -44,6 +47,20 @@ foreach ($id in $cfg.Packages) {
   & winget install --id $id --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 |
     ForEach-Object { Write-WinhostLog $log "  $_" }
   Write-WinhostLog $log "winget: $id exit=$LASTEXITCODE"
+}
+[Console]::OutputEncoding = $prevEncoding
+
+# Tailscale: ログイン前 (自動ログインの前や再起動直後) から tailnet につながるよう unattended にする。
+# ログイン自体はブラウザでの認証が要るので人の作業で、未ログインのうちは飛ばす
+$ts = 'C:\Program Files\Tailscale\tailscale.exe'
+if (Test-Path $ts) {
+  $null = & $ts status 2>&1
+  if ($LASTEXITCODE -eq 0) {
+    & $ts set --unattended=true
+    Write-WinhostLog $log 'tailscale: unattended'
+  } else {
+    Write-WinhostLog $log 'tailscale: not logged in yet (login is manual)'
+  }
 }
 
 # 4. コンピューター名: Tailscale 名と WSL のホスト名を揃えるため固定する。反映には再起動が要る

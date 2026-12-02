@@ -6,12 +6,14 @@
   ComputerName = 'w1'
 
   # winget で入れるもの。GUI 前提の Unity Hub、外から入るための Tailscale、自動ログイン設定用の Autologon、
-  # Windows 側で非公開リポジトリを clone しランナー登録トークンを発行するための gh を入れる
+  # Windows 側で非公開リポジトリを clone しランナー登録トークンを発行するための gh を入れる。
+  # Unity Hub 4 は MSIX になり headless のコマンドを持たないため、Editor の導入は単体の Unity CLI で行う
   Packages = @(
     'Git.Git'
     'GitHub.cli'
     'Tailscale.Tailscale'
     'Unity.UnityHub'
+    'Unity.CLI'
     'Microsoft.Sysinternals.Autologon'
   )
 

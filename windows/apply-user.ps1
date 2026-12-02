@@ -8,6 +8,9 @@ param(
 
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $ErrorActionPreference = 'Stop'
+# wsl.exe は既定で UTF-16 を出してログが崩れるので UTF-8 で出させ、Unity CLI の出力と合わせて UTF-8 で読む
+$env:WSL_UTF8 = '1'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $cfg = Get-HostConfig
 $log = 'apply-user'
 $pending = @()
@@ -47,22 +50,20 @@ if (-not (Test-Path (Join-Path $cfg.Runner.Dir 'run.cmd'))) {
 }
 if (-not (Test-Path (Join-Path $cfg.Runner.Dir '.runner'))) { $pending += 'ランナー登録 (windows/register-runner.ps1)' }
 
-# 4. Unity Editor: Hub の CLI で、利用ユーザーが書ける場所へ入れる (Program Files だと版ごとに UAC が出る)
-$hub = 'C:\Program Files\Unity Hub\Unity Hub.exe'
+# 4. Unity Editor: Unity CLI で、利用ユーザーが書ける場所へ入れる (Program Files だと版ごとに UAC が出る)。
+# モジュールは入れない (EditMode テストと Worker の操作には Windows 用の本体だけで足りる)。規約への同意は人が Hub で行う
+$unityCli = Get-UnityCli
 $unityExe = Get-UnityExe $cfg
 if (-not (Test-Path $unityExe)) {
-  if (Test-Path $hub) {
-    # Hub は Electron の GUI アプリで、& で呼ぶと終了を待たないため Start-Process で待つ
-    $hubLog = Join-Path (Get-WinhostLogDir) 'unity-hub-install.log'
-    $p = Start-Process $hub -PassThru -WindowStyle Hidden -RedirectStandardOutput $hubLog -ArgumentList @('--', '--headless', 'install-path', '--set', $cfg.Unity.EditorRoot)
-    $p.WaitForExit()
-    Write-WinhostLog $log "unity: installing $($cfg.Unity.Version) (log: $hubLog)"
-    $p = Start-Process $hub -PassThru -WindowStyle Hidden -RedirectStandardOutput $hubLog -ArgumentList @('--', '--headless', 'install', '--version', $cfg.Unity.Version, '--changeset', $cfg.Unity.Changeset)
-    $p.WaitForExit()
+  if (Test-Path $unityCli) {
+    & $unityCli install-path --set $cfg.Unity.EditorRoot --no-banner 2>&1 | ForEach-Object { Write-WinhostLog $log "  $_" }
+    Write-WinhostLog $log "unity: installing $($cfg.Unity.Version)"
+    & $unityCli install $cfg.Unity.Version --changeset $cfg.Unity.Changeset --no-child-modules --non-interactive --no-banner --no-color 2>&1 |
+      ForEach-Object { Write-WinhostLog $log "  $_" }
     if (Test-Path $unityExe) { Write-WinhostLog $log "unity: installed $unityExe" }
-    else { $pending += "Unity $($cfg.Unity.Version) のインストール (ログ: $hubLog)" }
+    else { $pending += "Unity $($cfg.Unity.Version) のインストール (apply-user.log を確認)" }
   } else {
-    $pending += 'Unity Hub のインストール (apply-admin.ps1)'
+    $pending += 'Unity CLI のインストール (apply-admin.ps1)'
   }
 }
 if (-not (Test-Path (Join-Path $cfg.Unity.ProjectPath 'ProjectSettings'))) { $pending += "Unity プロジェクトの clone ($($cfg.Unity.ProjectPath))" }
@@ -81,9 +82,13 @@ if (-not (Test-WslReady)) {
   }
   & wsl.exe --install --from-file $img --name $distro --location $cfg.Wsl.Location --no-launch 2>&1 |
     ForEach-Object { Write-WinhostLog $log ('  ' + "$_".Replace("`0", '')) }
-  if (-not (Test-WslDistro $distro)) { throw 'wsl: NixOS の登録に失敗しました' }
-  Remove-Item $img -ErrorAction SilentlyContinue
-  Write-WinhostLog $log "wsl: registered $distro at $($cfg.Wsl.Location)"
+  if (Test-WslDistro $distro) {
+    Remove-Item $img -ErrorAction SilentlyContinue
+    Write-WinhostLog $log "wsl: registered $distro at $($cfg.Wsl.Location)"
+  } else {
+    # 失敗しても Windows 側の残りの収束 (タスク登録など) は続ける。理由は上のログに残っている
+    $pending += 'NixOS-WSL の登録 (apply-user.log を確認)'
+  }
 }
 
 # 6. NixOS の構成を nix-config の flake に収束させる。初回は既定ユーザーの切り替えを伴う

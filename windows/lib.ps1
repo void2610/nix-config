@@ -31,11 +31,22 @@ function Write-WinhostLog {
   Write-Host $line
 }
 
-# WSL が使える状態か (機能が有効で再起動待ちでない) を返す。未導入だと wsl.exe は案内を出して非 0 で終わる
+# WSL が使える状態か (機能が有効で再起動待ちでない) を返す。未導入だと wsl.exe は案内を出して非 0 で終わる。
+# 導入直後は再起動前でも --status が 0 を返し、ディストリビューションの登録が HCS_E_SERVICE_NOT_AVAILABLE で失敗するため、
+# apply-admin.ps1 が残す再起動待ちの印が最後の起動より新しい間は使えないとみなす
 function Test-WslReady {
+  $marker = Join-Path (Get-WinhostLogDir) 'reboot-required.txt'
+  if (Test-Path $marker) {
+    $lastBoot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    if ((Get-Item $marker).LastWriteTime -gt $lastBoot) { return $false }
+  }
   $null = & wsl.exe --status 2>&1
   return ($LASTEXITCODE -eq 0)
 }
+
+# Unity CLI の実行ファイル。Unity Hub 4 は MSIX になり headless のコマンドが単体の Unity CLI (winget の Unity.CLI) に移ったため、
+# その実行エイリアスを使う。MSIX の中の exe は直接起動できない
+function Get-UnityCli { Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\unity.exe' }
 
 # 指定ディストリビューションが登録済みかを返す。wsl.exe -l の出力は UTF-16 なので NUL を落としてから見る
 function Test-WslDistro {

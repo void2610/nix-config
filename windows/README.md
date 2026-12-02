@@ -12,7 +12,8 @@ Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` �
 ## 置き場の方針
 
 - C: は SSD (500GB)、D: は HDD (2TB)。Unity の Library と nix store は I/O が多いので、すべて C: に置く
-- Unity Editor は `C:\Unity\Editors`。Program Files に置くと、Hub が版を足すたびに UAC を出すため使わない
+- Unity Editor は `C:\Unity\Editors`。Program Files に置くと、版を足すたびに UAC が出るため使わない
+- Unity Hub 4 は MSIX で、headless のコマンドが単体の Unity CLI (`unity`、winget の `Unity.CLI`) に移った。Editor の導入はこちらで行う
 - Unity プロジェクトは Windows 側の NTFS (`C:\Users\izumi\Documents\GitHub\<repo>`) に置く。WSL 側に置くと Editor のファイル監視が効かない
 - ランナーは `C:\actions-runner`、作業領域はその下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
 - ログと状態は `%USERPROFILE%\.local\state\winhost`。AppData に置くと、パッケージ化されたアプリ (Claude デスクトップ) からは書き込みが仮想化され、タスクが書いた実ファイルと別物に見える
@@ -82,7 +83,7 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 4. Tailscale にログインする。設定で「Run unattended」を有効にし、ログイン前から tailnet につながるようにする
 5. Windows 側の gh にログインする: `gh auth login -s admin:org` と `gh auth setup-git`。非公開リポジトリの clone とランナー登録トークンの発行に使う
 6. パスワードマネージャーの `nix-config sops age key` を `%USERPROFILE%\.config\sops\age\keys.txt` に置く。WSL の NixOS が GitHub の SSH 鍵を復号するのに使う
-7. Unity Hub にサインインしてライセンスを有効にする
+7. Unity Hub にサインインしてライセンスを有効にし、Editor の利用規約に同意する (`unity terms` でも可)
 8. WSL の中で `claude` と `codex` にログインする
 
 ## ダイアログ番人の規則を足す
