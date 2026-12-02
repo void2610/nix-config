@@ -1,0 +1,90 @@
+# Windows 機 (w1)
+
+Windows デスクトップ 1 台を、Quartetto のワーカーと GitHub Actions の Unity 用ランナーを兼ねる常駐機として使うための設定。
+
+| 層 | 実体 | 宣言の置き場 |
+|---|---|---|
+| Windows 本体 | Unity Editor・Hub・ダイアログ番人・CI ランナー・Tailscale | `windows/host.psd1` と `apply-admin.ps1` / `apply-user.ps1` |
+| WSL2 (NixOS-WSL) | Worker (claude / codex)・uloop・git・sshd | `nixos/` と `home-linux/profiles/wsl.nix` (`.#wsl`) |
+
+Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` に値を集め、スクリプトを何度流しても同じ状態に収束するよう冪等に書いている。
+
+## 置き場の方針
+
+- C: は SSD (500GB)、D: は HDD (2TB)。Unity の Library と nix store は I/O が多いので、すべて C: に置く
+- Unity Editor は `C:\Unity\Editors`。Program Files に置くと、Hub が版を足すたびに UAC を出すため使わない
+- Unity プロジェクトは Windows 側の NTFS (`C:\Users\izumi\Documents\GitHub\<repo>`) に置く。WSL 側に置くと Editor のファイル監視が効かない
+- ランナーは `C:\actions-runner`、作業領域はその下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
+- ログと状態は `%USERPROFILE%\.local\state\winhost`。AppData に置くと、パッケージ化されたアプリ (Claude デスクトップ) からは書き込みが仮想化され、タスクが書いた実ファイルと別物に見える
+
+## 適用
+
+```powershell
+# 管理者が要るもの (UAC の確認が 1 回出る): 電源・Windows Update・winget・コンピューター名・WSL・Hyper-V ファイアウォール
+pwsh -File windows\apply-admin.ps1
+# 利用ユーザーのまま流すもの: .wslconfig・ランナー本体・Unity Editor・NixOS-WSL の登録と nixos-rebuild・ログオン時タスク
+pwsh -File windows\apply-user.ps1
+# ランナーの組織への登録 (一度だけ。gh に admin:org 付きでログイン済みであること)
+pwsh -File windows\register-runner.ps1
+```
+
+`apply-user.ps1` は最後に、まだ揃っていないもの (再起動待ち・人の操作待ち) を `PENDING:` として出す。
+
+WSL の NixOS は、2 回目以降は WSL の中からでも反映できる。
+
+```bash
+sudo nixos-rebuild switch --flake ~/.nix-config#wsl
+```
+
+## ログオン時に起動するタスク
+
+GUI が要るものはサービス (Session 0) では動かないので、すべて利用ユーザーの対話セッションでログオン時に起動する。`conhost --headless` で窓を出さず、落ちたら 1 分おきに起こし直す。
+
+| タスク | スクリプト | 役割 |
+|---|---|---|
+| `winhost-wsl-keepalive` | `tasks/wsl-keepalive.ps1` | WSL を起こし続ける。止まると Conductor の SSH が届かない |
+| `winhost-unity-editor` | `tasks/unity-editor.ps1` | Editor をプロジェクトを開いた状態で常駐させ、落ちたら開き直す |
+| `winhost-dialog-watcher` | `tasks/dialog-watcher.ps1` | Unity / Hub の確認ダイアログを `dialog-rules.psd1` に従って閉じる |
+| `winhost-actions-runner` | `tasks/actions-runner.ps1` | `run.cmd` を回す。Editor より後に起こし、Licensing Client を先に立てさせる |
+
+Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winhost\unity-editor.disabled` を置く。
+
+## ネットワーク
+
+- `.wslconfig` は `networkingMode=mirrored`。WSL から Windows 側の `localhost:<ポート>` (uloop / MCP) にそのまま届く
+- mirrored では Windows とポートを共有するので、WSL の sshd は 2222 番 (Windows の OpenSSH と衝突させない)
+- mirrored では WSL への外からの接続が Hyper-V ファイアウォールで既定で遮断されるため、`apply-admin.ps1` が 2222 番だけ開ける
+- 外からは Tailscale (Windows 側) 経由で `ssh -p 2222 shuya@w1` で入る
+- `vmIdleTimeout=-1` と keepalive タスクで、WSL が放置で止まらないようにしている
+
+## CI
+
+`ci/unity-editmode.example.yml` を対象リポジトリの `.github/workflows` に写して使う。要点は次のとおり。
+
+- Unity.exe は GUI アプリなので、pwsh の `&` では終了を待たない。`Start-Process -PassThru` で起動して `WaitForExit()` で待つ
+- `-Wait` は Unity が起こす Licensing Client の終了まで待って止まるので使わない。`-NoNewWindow` も標準入出力のハンドルが引き継がれてステップが終わらなくなるので付けない
+- Windows では `-logFile -` で標準出力に出せないので、ファイルに書いてから表示する
+- game-ci の公式アクションは Linux コンテナ前提なので使えない
+
+ランナーは組織 (`void2610-org`) スコープで登録する。public リポジトリの fork PR で回すと、任意のコードがこの機械で走る。組織の Runner groups で「Allow public repositories」を無効のままにしておく。
+
+## RAM
+
+16GB を Unity Editor (常駐)、CI の Unity (バッチ)、WSL で分け合う。WSL は `.wslconfig` で 6GB に制限している。CI と Worker が同時に重い処理をすると足りなくなりうるので、詰まるようなら WSL の上限か、ランナーの同時実行を見直す。
+
+## 人の操作が要るもの
+
+自動化できない、またはアカウントの操作になるものだけ。
+
+1. `apply-admin.ps1` の UAC 確認で「はい」を押す
+2. Autologon (`autologon` コマンド) で Windows のパスワードを入れ、自動ログインを有効にする。再起動後に無人でデスクトップが立つことが、Editor 常駐とランナーの前提
+3. 再起動する (WSL の有効化とコンピューター名の変更の反映)
+4. Tailscale にログインする。設定で「Run unattended」を有効にし、ログイン前から tailnet につながるようにする
+5. Windows 側の gh にログインする: `gh auth login -s admin:org` と `gh auth setup-git`。非公開リポジトリの clone とランナー登録トークンの発行に使う
+6. パスワードマネージャーの `nix-config sops age key` を `%USERPROFILE%\.config\sops\age\keys.txt` に置く。WSL の NixOS が GitHub の SSH 鍵を復号するのに使う
+7. Unity Hub にサインインしてライセンスを有効にする
+8. WSL の中で `claude` と `codex` にログインする
+
+## ダイアログ番人の規則を足す
+
+規則に当たらなかったダイアログは `%USERPROFILE%\.local\state\winhost\logs\dialog-watcher.log` に、タイトル・本文・ボタン名が `unmatched` として 1 回だけ記録される。実物の文言を見て `dialog-rules.psd1` に規則を足す。Unity ID のサインインや二要素認証は自動化の対象外。

@@ -129,3 +129,39 @@ git config user.email
 ### 補足
 
 - ユーザー名 `shuya` / ホームディレクトリ `/home/shuya` を前提にしている (`home-linux/hosts/default.nix`)
+
+## Windows (NixOS-WSL)
+
+Windows 機 (w1) は Windows 本体を `windows/` の PowerShell で、WSL を `nixos/` の NixOS-WSL (`.#wsl`) で管理する。
+手順と人の操作が要る箇所は `windows/README.md` にまとめている。
+
+### 1. リポジトリを clone する
+
+```powershell
+git clone https://github.com/void2610/nix-config.git $HOME\Documents\GitHub\nix-config
+```
+
+### 2. Windows 側を収束させる
+
+```powershell
+cd $HOME\Documents\GitHub\nix-config
+pwsh -File windows\apply-admin.ps1   # UAC の確認が 1 回出る。終わったら再起動する
+pwsh -File windows\apply-user.ps1    # 再起動後にもう一度。NixOS-WSL の登録と nixos-rebuild まで進む
+```
+
+### 3. age 秘密鍵を戻す
+
+パスワードマネージャーの `nix-config sops age key` を `%USERPROFILE%\.config\sops\age\keys.txt` に置いてから、`apply-user.ps1` を流し直す。
+WSL 内の `/var/lib/sops-nix/key.txt` へはスクリプトが写す。
+
+### 4. ランナーを登録する
+
+```powershell
+gh auth login -s admin:org
+pwsh -File windows\register-runner.ps1
+```
+
+### 補足
+
+- WSL のユーザー名は `shuya`、ホスト名は `w1` を前提にしている (`nixos/hosts/default.nix`、`windows/host.psd1`)
+- 2 回目以降の NixOS の反映は WSL の中で `sudo nixos-rebuild switch --flake ~/.nix-config#wsl` でもよい

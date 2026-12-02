@@ -8,6 +8,8 @@ Nix + nix-darwin + home-manager による macOS 設定管理リポジトリ。
 | 層 | ディレクトリ | 役割 |
 |---|---|---|
 | システム | `nix-darwin/` | macOS システム設定・Homebrew |
+| システム | `nixos/` | Windows 機の WSL2 で動く NixOS (NixOS-WSL) |
+| Windows | `windows/` | Windows 本体の宣言 (`host.psd1`) と収束スクリプト・ログオン時タスク |
 | ユーザー | `home-manager/` | CLI パッケージ・シェル・dotfiles |
 | 共通 | `modules/` | darwin / linux 双方から import する home-manager モジュール |
 | 共通 | `pkgs/` | nixpkgs にないカスタムパッケージ |
@@ -20,6 +22,7 @@ Nix + nix-darwin + home-manager による macOS 設定管理リポジトリ。
 | `.#game` | game | メイン機（趣味・ゲーム） |
 | `.#work` | work | 会社開発機 |
 | `.#server` | server | サーバーノード |
+| `.#wsl` (nixosConfigurations) | wsl | Windows 機 (w1) の WSL。Quartetto のワーカー |
 
 ## 設計方針
 

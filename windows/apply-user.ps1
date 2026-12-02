@@ -1,0 +1,157 @@
+# 管理者権限の要らない Windows 側の設定を host.psd1 に収束させる。何度流しても同じ状態になるよう冪等に書く。
+# 利用ユーザーのまま流す。WSL のディストリビューションはユーザー単位で登録されるため、昇格して入れると扱いがずれる
+#Requires -Version 7
+param(
+  # NixOS の再構築 (nixos-rebuild switch) を飛ばす。Windows 側だけ直したいときに使う
+  [switch]$SkipNixosRebuild
+)
+
+. (Join-Path $PSScriptRoot 'lib.ps1')
+$ErrorActionPreference = 'Stop'
+$cfg = Get-HostConfig
+$log = 'apply-user'
+$pending = @()
+Write-WinhostLog $log '=== apply-user start ==='
+
+# 1. 置き場: 管理者で作ると所有者が Administrators になり利用ユーザーが書けなくなるため、ここで利用ユーザーとして作る
+foreach ($d in @($cfg.Unity.EditorRoot, $cfg.Runner.Dir, (Split-Path $cfg.Wsl.Location -Parent))) {
+  New-Item -ItemType Directory -Force -Path $d | Out-Null
+}
+
+# 2. .wslconfig: mirrored networking で WSL から Windows 側の localhost (Unity の uloop / MCP) に届くようにし、
+# 放置で VM が止まって Conductor の SSH が通らなくなるのを防ぎ、Unity と RAM を分け合うよう上限を付ける
+$wslconfig = @"
+# windows/apply-user.ps1 が host.psd1 から生成する。手で直さず host.psd1 を直して流し直す
+[wsl2]
+networkingMode=mirrored
+memory=$($cfg.Wsl.MemoryGB)GB
+vmIdleTimeout=-1
+"@
+$wslconfigPath = Join-Path $env:USERPROFILE '.wslconfig'
+if (-not (Test-Path $wslconfigPath) -or ((Get-Content $wslconfigPath -Raw) -ne $wslconfig)) {
+  Set-Content -Path $wslconfigPath -Value $wslconfig -Encoding utf8 -NoNewline
+  Write-WinhostLog $log '.wslconfig: written (takes effect after wsl --shutdown)'
+}
+
+# 3. GitHub Actions ランナー本体: 公式リリースを sha256 で検証して展開する。登録 (config.cmd) は register-runner.ps1 が行う
+if (-not (Test-Path (Join-Path $cfg.Runner.Dir 'run.cmd'))) {
+  $zip = Join-Path $env:TEMP "actions-runner-win-x64-$($cfg.Runner.Version).zip"
+  $url = "https://github.com/actions/runner/releases/download/v$($cfg.Runner.Version)/actions-runner-win-x64-$($cfg.Runner.Version).zip"
+  Write-WinhostLog $log "runner: downloading $url"
+  Invoke-WebRequest -Uri $url -OutFile $zip
+  $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+  if ($hash -ne $cfg.Runner.Sha256) { throw "runner: sha256 mismatch ($hash)" }
+  Expand-Archive -Path $zip -DestinationPath $cfg.Runner.Dir -Force
+  Remove-Item $zip
+  Write-WinhostLog $log "runner: extracted to $($cfg.Runner.Dir)"
+}
+if (-not (Test-Path (Join-Path $cfg.Runner.Dir '.runner'))) { $pending += 'ランナー登録 (windows/register-runner.ps1)' }
+
+# 4. Unity Editor: Hub の CLI で、利用ユーザーが書ける場所へ入れる (Program Files だと版ごとに UAC が出る)
+$hub = 'C:\Program Files\Unity Hub\Unity Hub.exe'
+$unityExe = Get-UnityExe $cfg
+if (-not (Test-Path $unityExe)) {
+  if (Test-Path $hub) {
+    # Hub は Electron の GUI アプリで、& で呼ぶと終了を待たないため Start-Process で待つ
+    $hubLog = Join-Path (Get-WinhostLogDir) 'unity-hub-install.log'
+    $p = Start-Process $hub -PassThru -WindowStyle Hidden -RedirectStandardOutput $hubLog -ArgumentList @('--', '--headless', 'install-path', '--set', $cfg.Unity.EditorRoot)
+    $p.WaitForExit()
+    Write-WinhostLog $log "unity: installing $($cfg.Unity.Version) (log: $hubLog)"
+    $p = Start-Process $hub -PassThru -WindowStyle Hidden -RedirectStandardOutput $hubLog -ArgumentList @('--', '--headless', 'install', '--version', $cfg.Unity.Version, '--changeset', $cfg.Unity.Changeset)
+    $p.WaitForExit()
+    if (Test-Path $unityExe) { Write-WinhostLog $log "unity: installed $unityExe" }
+    else { $pending += "Unity $($cfg.Unity.Version) のインストール (ログ: $hubLog)" }
+  } else {
+    $pending += 'Unity Hub のインストール (apply-admin.ps1)'
+  }
+}
+if (-not (Test-Path (Join-Path $cfg.Unity.ProjectPath 'ProjectSettings'))) { $pending += "Unity プロジェクトの clone ($($cfg.Unity.ProjectPath))" }
+
+# 5. NixOS-WSL: WSL が使える状態なら公式リリースを sha256 で検証して登録する
+$distro = $cfg.Wsl.Distro
+if (-not (Test-WslReady)) {
+  $pending += 'WSL の有効化と再起動 (apply-admin.ps1)'
+} elseif (-not (Test-WslDistro $distro)) {
+  $img = Join-Path $env:TEMP "nixos-$($cfg.Wsl.Release).wsl"
+  if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash.ToLower() -ne $cfg.Wsl.Sha256) {
+    Write-WinhostLog $log "wsl: downloading NixOS-WSL $($cfg.Wsl.Release)"
+    Invoke-WebRequest -Uri "https://github.com/nix-community/NixOS-WSL/releases/download/$($cfg.Wsl.Release)/nixos.wsl" -OutFile $img
+    $hash = (Get-FileHash $img -Algorithm SHA256).Hash.ToLower()
+    if ($hash -ne $cfg.Wsl.Sha256) { throw "wsl: sha256 mismatch ($hash)" }
+  }
+  & wsl.exe --install --from-file $img --name $distro --location $cfg.Wsl.Location --no-launch 2>&1 |
+    ForEach-Object { Write-WinhostLog $log ('  ' + "$_".Replace("`0", '')) }
+  if (-not (Test-WslDistro $distro)) { throw 'wsl: NixOS の登録に失敗しました' }
+  Remove-Item $img -ErrorAction SilentlyContinue
+  Write-WinhostLog $log "wsl: registered $distro at $($cfg.Wsl.Location)"
+}
+
+# 6. NixOS の構成を nix-config の flake に収束させる。初回は既定ユーザーの切り替えを伴う
+if ((Test-WslDistro $distro) -and -not $SkipNixosRebuild) {
+  $keyWin = Join-Path $env:USERPROFILE '.config\sops\age\keys.txt'
+  if (-not (Test-Path $keyWin)) {
+    # secrets (GitHub の SSH 鍵) を復号できないと活性化が失敗するので、鍵が置かれるまで NixOS 側は触らない
+    $pending += "sops の age 鍵を $keyWin に置く"
+  } else {
+    $wslPath = { param($p) '/mnt/' + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace '\\', '/') }
+    $repoWsl = & $wslPath (Split-Path (Get-WinhostDir) -Parent)
+    $keyWsl = & $wslPath $keyWin
+    $flake = "path:$repoWsl#$($cfg.Wsl.FlakeTarget)"
+    # age 鍵を WSL 内の root 領域へ写す (nixos/modules/secrets.nix の sops.age.keyFile)
+    $sh = "install -d -m 700 /var/lib/sops-nix && install -m 600 '$keyWsl' /var/lib/sops-nix/key.txt"
+    & wsl.exe -d $distro -u root -- sh -c $sh
+    $before = ((& wsl.exe -d $distro -- whoami 2>$null) | Out-String).Trim()
+    # 初回は flakes が既定で無効なことがあるため、NIX_CONFIG で明示して有効にする
+    $nixCfg = 'experimental-features = nix-command flakes'
+    if ($before -ne $cfg.Wsl.User) {
+      # NixOS-WSL の既定ユーザー (nixos) から切り替える初回は、switch ではなく boot で入れて
+      # ディストリビューションを止めてから root で一度起動するのが NixOS-WSL の手順
+      Write-WinhostLog $log "nixos: first build ($flake), default user $before -> $($cfg.Wsl.User)"
+      & wsl.exe -d $distro -u root -- env "NIX_CONFIG=$nixCfg" nixos-rebuild boot --flake $flake 2>&1 |
+        ForEach-Object { Write-WinhostLog $log "  $_" }
+      if ($LASTEXITCODE -ne 0) { throw "nixos: nixos-rebuild boot failed ($LASTEXITCODE)" }
+      & wsl.exe -t $distro | Out-Null
+      & wsl.exe -d $distro -u root -- true | Out-Null
+      & wsl.exe -t $distro | Out-Null
+    } else {
+      Write-WinhostLog $log "nixos: switch ($flake)"
+      & wsl.exe -d $distro -u root -- env "NIX_CONFIG=$nixCfg" nixos-rebuild switch --flake $flake 2>&1 |
+        ForEach-Object { Write-WinhostLog $log "  $_" }
+      if ($LASTEXITCODE -ne 0) { throw "nixos: nixos-rebuild switch failed ($LASTEXITCODE)" }
+    }
+    & wsl.exe --set-default $distro | Out-Null
+  }
+}
+
+# 7. タスクスケジューラ: GUI が要るものはサービス (Session 0) ではなく、ログオン時に利用ユーザーの対話セッションで起動する。
+# conhost --headless でコンソール窓を出さずに動かす。落ちたらタスク側で起こし直す
+$pwsh = (Get-Command pwsh).Source
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$tasks = @(
+  # WSL を常に起こしておく。止まっていると Conductor が SSH で入れない
+  @{ Name = 'winhost-wsl-keepalive'; Script = 'wsl-keepalive.ps1'; Delay = 'PT10S' }
+  # Unity Editor をプロジェクトを開いた状態で常駐させる。Worker は uloop でこれを操作する
+  @{ Name = 'winhost-unity-editor'; Script = 'unity-editor.ps1'; Delay = 'PT30S' }
+  # Unity / Hub が出す確認ダイアログを閉じる。他セッションのウィンドウは触れないので対話セッションで動かす
+  @{ Name = 'winhost-dialog-watcher'; Script = 'dialog-watcher.ps1'; Delay = 'PT20S' }
+  # GitHub Actions ランナー。Editor より後に起こし、Licensing Client を Editor 側に先に立てさせる
+  @{ Name = 'winhost-actions-runner'; Script = 'actions-runner.ps1'; Delay = 'PT2M' }
+)
+foreach ($t in $tasks) {
+  $scriptPath = Join-Path (Get-WinhostDir) "tasks\$($t.Script)"
+  $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless `"$pwsh`" -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`""
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+  $trigger.Delay = $t.Delay
+  $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+  # 常駐が前提なので実行時間の上限を外し、異常終了したら 1 分おきに起こし直す
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName $t.Name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+}
+Write-WinhostLog $log "tasks: registered $($tasks.Name -join ', ')"
+
+if (Test-Path (Join-Path (Get-WinhostLogDir) 'reboot-required.txt')) { $pending = @('再起動') + $pending }
+if ($pending.Count -gt 0) {
+  Write-WinhostLog $log "PENDING: $($pending -join ' / ')"
+}
+Write-WinhostLog $log '=== apply-user done ==='

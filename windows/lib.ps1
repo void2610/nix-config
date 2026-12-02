@@ -1,0 +1,51 @@
+# windows/ 配下のスクリプトが共通で使う補助関数。
+# 宣言 (host.psd1) の読み込みとログの置き場を 1 箇所にまとめ、各スクリプトで書き方がずれないようにする。
+# パスは関数の中で毎回求め、どこから dot-source されても同じ場所を指すようにする
+
+# リポジトリ内の windows/ ディレクトリ。関数の中の $PSScriptRoot はこのファイルの置き場を指す
+function Get-WinhostDir { $PSScriptRoot }
+
+# 状態とログは利用ユーザーのホーム直下 (~/.local/state/winhost) に集める。タスクは非表示で動くので、状況はここでしか追えない。
+# AppData に置かないのは、パッケージ化されたアプリ (Claude デスクトップなど) から見ると AppData への書き込みが仮想化され、
+# タスクが書いた実ファイルと別物に見えてしまうため
+function Get-WinhostStateDir {
+  $dir = Join-Path $env:USERPROFILE '.local\state\winhost'
+  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+  $dir
+}
+
+function Get-WinhostLogDir {
+  $dir = Join-Path (Get-WinhostStateDir) 'logs'
+  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+  $dir
+}
+
+function Get-HostConfig {
+  Import-PowerShellDataFile (Join-Path (Get-WinhostDir) 'host.psd1')
+}
+
+function Write-WinhostLog {
+  param([string]$Name, [string]$Message)
+  $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+  Add-Content -Path (Join-Path (Get-WinhostLogDir) "$Name.log") -Value $line -Encoding utf8
+  Write-Host $line
+}
+
+# WSL が使える状態か (機能が有効で再起動待ちでない) を返す。未導入だと wsl.exe は案内を出して非 0 で終わる
+function Test-WslReady {
+  $null = & wsl.exe --status 2>&1
+  return ($LASTEXITCODE -eq 0)
+}
+
+# 指定ディストリビューションが登録済みかを返す。wsl.exe -l の出力は UTF-16 なので NUL を落としてから見る
+function Test-WslDistro {
+  param([string]$Name)
+  if (-not (Test-WslReady)) { return $false }
+  $list = (& wsl.exe -l -q 2>&1 | Out-String).Replace("`0", '')
+  return (($list -split "`r?`n") -contains $Name)
+}
+
+function Get-UnityExe {
+  param($Config)
+  Join-Path $Config.Unity.EditorRoot "$($Config.Unity.Version)\Editor\Unity.exe"
+}

@@ -1,0 +1,49 @@
+# Windows ランナー (w1) で Unity の EditMode テストを回すワークフローの例。対象リポジトリの .github/workflows に写して使う。
+# game-ci の公式アクションは Linux コンテナ前提で Windows ランナーでは使えないため、Unity を直接起動する
+name: unity-editmode-windows
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  editmode:
+    # windows/host.psd1 の Runner.Labels と揃える
+    runs-on: [self-hosted, windows, unity]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          # Library を残して 2 回目以降の再インポートを避けるため、作業ツリーは消さない
+          clean: false
+
+      - name: EditMode テスト
+        shell: pwsh
+        run: |
+          # windows/host.psd1 の Unity.EditorRoot と Unity.Version から決まるパス
+          $unity = 'C:\Unity\Editors\6000.3.10f1\Editor\Unity.exe'
+          $log = Join-Path $env:RUNNER_TEMP 'editmode.log'
+          $results = Join-Path $env:GITHUB_WORKSPACE 'TestResults\editmode.xml'
+          # Unity.exe は GUI アプリなので & で呼ぶと終了を待たず、$LASTEXITCODE も当てにならない。Start-Process で起動して待つ。
+          # -Wait は子孫プロセス (Unity が起こす Licensing Client) の終了まで待って止まるので使わず、WaitForExit で Unity 本体だけを待つ。
+          # -NoNewWindow を付けると標準入出力のハンドルが Licensing Client に引き継がれ、ステップが終わらなくなるので付けない
+          $p = Start-Process -FilePath $unity -PassThru -ArgumentList @(
+            '-batchmode', '-nographics',
+            '-projectPath', "`"$env:GITHUB_WORKSPACE`"",
+            '-runTests', '-testPlatform', 'EditMode',
+            '-testResults', "`"$results`"",
+            # Windows では -logFile - で標準出力に出せないため、ファイルに書いて後で表示する
+            '-logFile', "`"$log`""
+          )
+          # ExitCode は Handle を先に取っておかないと終了後に取れないことがある
+          $null = $p.Handle
+          $p.WaitForExit()
+          Get-Content $log -Tail 300
+          exit $p.ExitCode
+
+      - name: テスト結果を残す
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editmode-results
+          path: TestResults/editmode.xml

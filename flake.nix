@@ -43,6 +43,13 @@
       url = "git+ssh://git@github.com/void2610/quartetto.git";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # NixOS-WSL: Windows 機 (w1) の WSL2 を NixOS として宣言的に管理するためのモジュール。
+    # Ubuntu + standalone home-manager ではシステム側 (sshd・ユーザー・sops) を宣言できないため NixOS にする
+    nixos-wsl = {
+      url = "github:nix-community/NixOS-WSL/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -55,6 +62,7 @@
       sops-nix,
       nix-openclaw,
       quartetto,
+      nixos-wsl,
     }:
     let
       # darwin 側は Apple Silicon Mac だけを管理対象にしている。
@@ -98,16 +106,32 @@
           commonOverlays
           ;
       };
+      # NixOS (WSL) の組み立ては nixos 配下で管理し、flake 直下は薄く保つ。
+      nixosConfigurations = import ./nixos/mk-configurations.nix {
+        inherit
+          nixpkgs
+          nixos-wsl
+          home-manager
+          sops-nix
+          nix-openclaw
+          commonNixpkgsConfig
+          commonOverlays
+          ;
+      };
     in
     {
       # game/work/server の各ホスト構成。
       inherit darwinConfigurations;
       # ubuntu の standalone home-manager 構成。
       inherit homeConfigurations;
+      # Windows 機の WSL で動く NixOS 構成。
+      inherit nixosConfigurations;
       # `nix fmt` 用フォーマッタ (treefmt + nixfmt)。
       formatter = {
         aarch64-darwin = nixpkgs.legacyPackages.aarch64-darwin.nixfmt-tree;
         aarch64-linux = nixpkgs.legacyPackages.aarch64-linux.nixfmt-tree;
+        # WSL (x86_64) の中からも `nix fmt` できるようにする。
+        x86_64-linux = nixpkgs.legacyPackages.x86_64-linux.nixfmt-tree;
       };
     };
 }
