@@ -24,6 +24,8 @@ in
     uloop
     # Worker が URL を Windows 側で開くときに使う (上の let を参照)
     wslview
+    # Quartetto が Worker を起こすとき、lease ごとの設定とフォルダの信頼を python で書く
+    python3
   ];
 
   # CLI がブラウザを開くときに見る変数。WSL には既定のブラウザが無いので、Windows 側に渡す wslview を指す

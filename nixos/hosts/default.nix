@@ -42,6 +42,8 @@ in
       users.users.${cfg.username} = {
         isNormalUser = true;
         extraGroups = [ "wheel" ];
+        # Quartetto の Worker は systemd --user の unit で常駐する。ssh が切れてもユーザーの systemd を止めない
+        linger = true;
       };
     };
 }
