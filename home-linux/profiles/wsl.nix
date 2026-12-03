@@ -2,6 +2,13 @@
 let
   # Windows 側で常駐する Unity Editor を WSL の Worker から操作するための CLI。
   uloopCli = import ../../pkgs/uloop-cli.nix { inherit pkgs; };
+
+  # URL を Windows 側の既定ブラウザで開くコマンド。claude / codex のログインなどが BROWSER 経由でブラウザを開く。
+  # 以前は wslu の wslview を使っていたが、wslu は開発終了で nixpkgs から消えたため、explorer.exe に渡す最小の代わりを置く。
+  # wsl.interop.includePath = false で Windows の PATH は引き継がないので、explorer.exe は絶対パスで呼ぶ
+  wslview = pkgs.writeShellScriptBin "wslview" ''
+    exec /mnt/c/Windows/explorer.exe "$@"
+  '';
 in
 {
   # Quartetto の Worker として動かすエージェント CLI と、Editor 操作用の uloop を入れる。
@@ -10,9 +17,12 @@ in
     claude-code
     codex
     uloopCli
-    # wslview などの WSL 補助コマンド。Worker が URL やファイルを Windows 側で開くときに使う
-    wslu
+    # Worker が URL を Windows 側で開くときに使う (上の let を参照)
+    wslview
   ];
+
+  # CLI がブラウザを開くときに見る変数。WSL には既定のブラウザが無いので、Windows 側に渡す wslview を指す
+  home.sessionVariables.BROWSER = "wslview";
 
   programs.ssh = {
     # sops で配る ssh_config は Mac 向けなので、WSL では Home Manager で GitHub 接続だけを書く。
