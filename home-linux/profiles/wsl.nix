@@ -60,6 +60,12 @@ in
 
   # Unity プロジェクトは Windows 側 (NTFS) に置き、WSL からは /mnt/c 経由で触る。
   # drvfs では実行ビットが Windows 側の git と食い違い、全ファイルが変更扱いになるため、その配下でだけ filemode を無視する
+  # Windows 側の IDE が clone に作るファイル。Mac の clone には出ないので、未コミットの変更と見て Worker の起動を止めないよう WSL だけで無視する
+  programs.git.ignores = [
+    ".vscode/"
+    "*.slnx"
+  ];
+
   programs.git.includes = [
     {
       condition = "gitdir:/mnt/c/";
