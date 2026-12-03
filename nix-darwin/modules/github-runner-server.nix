@@ -168,6 +168,8 @@ in
         # Background だと E コアに押し込まれ CI が遅くなるので、コアは制限せず nice で譲らせる。
         Nice = 10;
       };
+      # Unity は WebGL の音声を AAC にするとき afconvert を名前で呼び、見つからないと音声を黙って取り込み損ねる
+      value.path = lib.mkAfter [ "/usr/bin" ];
     }) runnerNames
   );
 
