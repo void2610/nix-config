@@ -29,6 +29,11 @@ $wslconfig = @"
 networkingMode=mirrored
 memory=$($cfg.Wsl.MemoryGB)GB
 vmIdleTimeout=-1
+
+[experimental]
+# mirrored では既定で Windows 自身から自分の LAN / Tailscale アドレス宛ての通信が WSL に折り返されない。
+# 外から入れるかを w1 の上で確かめられるよう、また Windows 側の CI から WSL のサービスを同じアドレスで叩けるよう許す
+hostAddressLoopback=true
 "@
 $wslconfigPath = Join-Path $env:USERPROFILE '.wslconfig'
 if (-not (Test-Path $wslconfigPath) -or ((Get-Content $wslconfigPath -Raw) -ne $wslconfig)) {
@@ -155,7 +160,12 @@ foreach ($t in $tasks) {
 }
 Write-WinhostLog $log "tasks: registered $($tasks.Name -join ', ')"
 
-if (Test-Path (Join-Path (Get-WinhostLogDir) 'reboot-required.txt')) { $pending = @('再起動') + $pending }
+# 再起動待ちの印は、最後の起動より新しいときだけ有効。古い印は再起動で用が済んだものなので消す
+$marker = Join-Path (Get-WinhostLogDir) 'reboot-required.txt'
+if (Test-Path $marker) {
+  if ((Get-Item $marker).LastWriteTime -gt (Get-CimInstance Win32_OperatingSystem).LastBootUpTime) { $pending = @('再起動') + $pending }
+  else { Remove-Item $marker }
+}
 if ($pending.Count -gt 0) {
   Write-WinhostLog $log "PENDING: $($pending -join ' / ')"
 }

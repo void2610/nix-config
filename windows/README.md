@@ -31,6 +31,14 @@ pwsh -File windows\register-runner.ps1
 
 `apply-user.ps1` は最後に、まだ揃っていないもの (再起動待ち・人の操作待ち) を `PENDING:` として出す。
 
+WSL の機能の有効化と Windows Update の累積更新が重なると、記録上は「有効」なのに本体 (`vmcompute` サービス) が入らず、`wsl --status` が「仮想化が有効になっていない」と言い続けることがある (w1 で実際に起きた)。その場合は次を流す。機能を無効 → 再起動 → SYSTEM のタスクで有効 → 再起動、と自動で進む。
+
+```powershell
+pwsh -File windows\repair-vm-platform.ps1
+```
+
+リポジトリは `.gitattributes` で全ファイル LF に固定している。WSL の NixOS は Windows 側の clone を `/mnt/c` 経由で flake として読むため、CRLF で取り出されると `.nix` 内のシェル断片に `\r` が混じってビルドが落ちる。
+
 WSL の NixOS は、2 回目以降は WSL の中からでも反映できる。
 
 ```bash
@@ -56,6 +64,7 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 - mirrored では Windows とポートを共有するので、WSL の sshd は 2222 番 (Windows の OpenSSH と衝突させない)
 - mirrored では WSL への外からの接続が Hyper-V ファイアウォールで既定で遮断されるため、`apply-admin.ps1` が 2222 番だけ開ける
 - 外からは Tailscale (Windows 側) 経由で `ssh -p 2222 shuya@w1` で入る
+- mirrored は既定で Windows 自身から自分の LAN / Tailscale アドレスへの折り返しを通さないので、`.wslconfig` の `hostAddressLoopback=true` で許している (w1 の上で `Test-NetConnection w1 -Port 2222` で確かめられる)
 - `vmIdleTimeout=-1` と keepalive タスクで、WSL が放置で止まらないようにしている
 
 ## CI
@@ -78,12 +87,12 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 自動化できない、またはアカウントの操作になるものだけ。
 
 1. `apply-admin.ps1` の UAC 確認で「はい」を押す
-2. Autologon (`autologon` コマンド) で Windows のパスワードを入れ、自動ログインを有効にする。再起動後に無人でデスクトップが立つことが、Editor 常駐とランナーの前提
+2. Autologon (`autologon` コマンド) で Windows のパスワードを入れ、自動ログインを有効にする。再起動後に無人でデスクトップが立つことが、Editor 常駐とランナーの前提。Microsoft アカウントなら Username はメールアドレス、Domain はコンピューター名。「Windows Hello サインインのみを許可する」が有効だとパスワードが違うと言われるので、先に切り、一度パスワードでサインインし直しておく
 3. 再起動する (WSL の有効化とコンピューター名の変更の反映)
 4. Tailscale にログインする。設定で「Run unattended」を有効にし、ログイン前から tailnet につながるようにする
 5. Windows 側の gh にログインする: `gh auth login -s admin:org` と `gh auth setup-git`。非公開リポジトリの clone とランナー登録トークンの発行に使う
 6. パスワードマネージャーの `nix-config sops age key` を `%USERPROFILE%\.config\sops\age\keys.txt` に置く。WSL の NixOS が GitHub の SSH 鍵を復号するのに使う
-7. Unity Hub にサインインしてライセンスを有効にし、Editor の利用規約に同意する (`unity terms` でも可)
+7. Unity アカウントにサインインし (`unity auth login` でブラウザが開く)、ライセンスと規約に同意する。同意の後は `unity terms accept --yes` と `unity license activate --personal --accept-eula` で済む。ライセンスが無いと Editor は「License error」で止まるので、それまでは `unity-editor.disabled` を置いて常駐を止めておく
 8. WSL の中で `claude` と `codex` にログインする
 
 ## ダイアログ番人の規則を足す
