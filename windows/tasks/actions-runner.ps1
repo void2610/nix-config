@@ -9,6 +9,13 @@ $cfg = Get-HostConfig
 $slots = @(Get-RunnerSlots $cfg)
 
 if (-not $Runner) {
+  # タスクが起こし直されたとき、前の回の子とランナーが残っていると同じランナーが二重に動くので先に止める
+  $runnerBins = @($slots | ForEach-Object { Join-Path $_.Dir 'bin\' })
+  Get-CimInstance Win32_Process | Where-Object {
+    $p = $_
+    ($p.ProcessId -ne $PID -and $p.CommandLine -like "*$PSCommandPath*-Runner*") -or
+    ($p.ExecutablePath -and @($runnerBins | Where-Object { $p.ExecutablePath -like "$_*" }).Count -gt 0)
+  } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   $children = foreach ($s in $slots) {
     Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -PassThru -ArgumentList @(
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Runner', $s.Name
