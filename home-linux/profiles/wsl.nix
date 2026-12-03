@@ -58,7 +58,11 @@ in
   programs.git.includes = [
     {
       condition = "gitdir:/mnt/c/";
-      contents.core.filemode = false;
+      contents.core = {
+        filemode = false;
+        # Windows 側の git はシステムの設定で CRLF にして取り出すため、そろえないと全ファイルが変更扱いになる (Linux 側の clone には掛けない)
+        autocrlf = true;
+      };
     }
   ];
 }
