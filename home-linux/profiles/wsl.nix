@@ -1,5 +1,10 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
+  # nixpkgs の版は Worker の起動に要る remote-control --settings が無いほど古いので、公式の manifest で Mac と同じ版に上げる
+  claude-code = pkgs.claude-code.override {
+    manifest = lib.importJSON ./claude-code-manifest.zst.json;
+  };
+
   # Windows 側で常駐する Unity Editor を WSL の Worker から操作するための CLI。
   # Editor の uloop は本人だけが開ける Windows の名前付きパイプで待ち受けるため、Linux 版の dispatcher からは届かない。
   # windows/apply-user.ps1 が置く Windows 版 (host.psd1 の Uloop.Dir) を interop で起動する。
@@ -19,13 +24,13 @@ in
   # Quartetto の Worker として動かすエージェント CLI と、Editor 操作用の uloop を入れる。
   # Mac は Homebrew で claude-code を追っているが、NixOS では Homebrew が無いので nixpkgs 版を使う。
   # w1 の Worker は Claude だけで回すので codex は入れない
-  home.packages = with pkgs; [
+  home.packages = [
     claude-code
     uloop
     # Worker が URL を Windows 側で開くときに使う (上の let を参照)
     wslview
     # Quartetto が Worker を起こすとき、lease ごとの設定とフォルダの信頼を python で書く
-    python3
+    pkgs.python3
   ];
 
   # CLI がブラウザを開くときに見る変数。WSL には既定のブラウザが無いので、Windows 側に渡す wslview を指す
