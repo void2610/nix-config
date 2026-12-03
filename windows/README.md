@@ -15,7 +15,7 @@ Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` �
 - Unity Editor は `C:\Unity\Editors`。Program Files に置くと、版を足すたびに UAC が出るため使わない
 - Unity Hub 4 は MSIX で、headless のコマンドが単体の Unity CLI (`unity`、winget の `Unity.CLI`) に移った。Editor の導入はこちらで行う
 - Unity プロジェクトは Windows 側の NTFS (`C:\Users\izumi\Documents\GitHub\<repo>`) に置く。WSL 側に置くと Editor のファイル監視が効かない
-- ランナーは `C:\actions-runner`、作業領域はその下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
+- ランナーは Mac (m1) と同じく 4 つ (`w1`、`w1-2`〜`w1-4`)。置き場は `C:\actions-runner`、`C:\actions-runner-2`〜`-4`、作業領域はそれぞれの下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
 - ログと状態は `%USERPROFILE%\.local\state\winhost`。AppData に置くと、パッケージ化されたアプリ (Claude デスクトップ) からは書き込みが仮想化され、タスクが書いた実ファイルと別物に見える
 
 ## 適用
@@ -54,7 +54,7 @@ GUI が要るものはサービス (Session 0) では動かないので、すべ
 | `winhost-wsl-keepalive` | `tasks/wsl-keepalive.ps1` | WSL を起こし続ける。止まると Conductor の SSH が届かない |
 | `winhost-unity-editor` | `tasks/unity-editor.ps1` | Editor をプロジェクトを開いた状態で常駐させ、落ちたら開き直す |
 | `winhost-dialog-watcher` | `tasks/dialog-watcher.ps1` | Unity / Hub の確認ダイアログを `dialog-rules.psd1` に従って閉じる |
-| `winhost-actions-runner` | `tasks/actions-runner.ps1` | `run.cmd` を回す。Editor より後に起こし、Licensing Client を先に立てさせる |
+| `winhost-actions-runner` | `tasks/actions-runner.ps1` | ランナーごとに子を起こして `run.cmd` を同時に回す。Editor より後に起こし、Licensing Client を先に立てさせる |
 
 Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winhost\unity-editor.disabled` を置く。
 

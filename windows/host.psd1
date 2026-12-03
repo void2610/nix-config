@@ -68,6 +68,8 @@
     Url = 'https://github.com/void2610-org'
     Org = 'void2610-org'
     Name = 'w1'
+    # Mac (m1) と同じく 4 つを同時に動かす。2 つ目以降は名前に -2 から、置き場に -2 から番号を付ける (w1-2、C:\actions-runner-2)
+    Count = 4
     # workflow 側は runs-on: [self-hosted, windows, unity] で選ぶ
     Labels = 'windows,x64,unity'
   }

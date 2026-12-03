@@ -64,6 +64,16 @@ function Test-WslDistro {
   return (($list -split "`r?`n") -contains $Name)
 }
 
+# ランナーの一覧 (名前と置き場)。1 つ目は既に登録済みの w1 / C:\actions-runner をそのまま使い、2 つ目から番号を付ける
+function Get-RunnerSlots {
+  param($Config)
+  $count = if ($Config.Runner.Count) { [int]$Config.Runner.Count } else { 1 }
+  foreach ($i in 1..$count) {
+    $suffix = if ($i -eq 1) { '' } else { "-$i" }
+    [pscustomobject]@{ Name = "$($Config.Runner.Name)$suffix"; Dir = "$($Config.Runner.Dir)$suffix" }
+  }
+}
+
 function Get-UnityExe {
   param($Config)
   Join-Path $Config.Unity.EditorRoot "$($Config.Unity.Version)\Editor\Unity.exe"

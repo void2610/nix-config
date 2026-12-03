@@ -17,7 +17,8 @@ $pending = @()
 Write-WinhostLog $log '=== apply-user start ==='
 
 # 1. 置き場: 管理者で作ると所有者が Administrators になり利用ユーザーが書けなくなるため、ここで利用ユーザーとして作る
-foreach ($d in @($cfg.Unity.EditorRoot, $cfg.Runner.Dir, (Split-Path $cfg.Wsl.Location -Parent))) {
+$runners = @(Get-RunnerSlots $cfg)
+foreach ($d in @($cfg.Unity.EditorRoot) + @($runners.Dir) + @(Split-Path $cfg.Wsl.Location -Parent)) {
   New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
 
@@ -42,18 +43,20 @@ if (-not (Test-Path $wslconfigPath) -or ((Get-Content $wslconfigPath -Raw) -ne $
 }
 
 # 3. GitHub Actions ランナー本体: 公式リリースを sha256 で検証して展開する。登録 (config.cmd) は register-runner.ps1 が行う
-if (-not (Test-Path (Join-Path $cfg.Runner.Dir 'run.cmd'))) {
+foreach ($r in $runners) {
+if (-not (Test-Path (Join-Path $r.Dir 'run.cmd'))) {
   $zip = Join-Path $env:TEMP "actions-runner-win-x64-$($cfg.Runner.Version).zip"
   $url = "https://github.com/actions/runner/releases/download/v$($cfg.Runner.Version)/actions-runner-win-x64-$($cfg.Runner.Version).zip"
   Write-WinhostLog $log "runner: downloading $url"
   Invoke-WebRequest -Uri $url -OutFile $zip
   $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
   if ($hash -ne $cfg.Runner.Sha256) { throw "runner: sha256 mismatch ($hash)" }
-  Expand-Archive -Path $zip -DestinationPath $cfg.Runner.Dir -Force
+  Expand-Archive -Path $zip -DestinationPath $r.Dir -Force
   Remove-Item $zip
-  Write-WinhostLog $log "runner: extracted to $($cfg.Runner.Dir)"
+  Write-WinhostLog $log "runner: extracted to $($r.Dir)"
 }
-if (-not (Test-Path (Join-Path $cfg.Runner.Dir '.runner'))) { $pending += 'ランナー登録 (windows/register-runner.ps1)' }
+if (-not (Test-Path (Join-Path $r.Dir '.runner'))) { $pending += "ランナー登録 $($r.Name) (windows/register-runner.ps1)" }
+}
 
 # 4. Unity Editor: Unity CLI で、利用ユーザーが書ける場所へ入れる (Program Files だと版ごとに UAC が出る)。
 # モジュールは入れない (EditMode テストと Worker の操作には Windows 用の本体だけで足りる)。規約への同意は人が Hub で行う
