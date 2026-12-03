@@ -42,7 +42,7 @@ pwsh -File windows\repair-vm-platform.ps1
 WSL の NixOS は、2 回目以降は WSL の中からでも反映できる。
 
 ```bash
-sudo nixos-rebuild switch --flake ~/.nix-config#wsl
+sudo nixos-rebuild switch --flake /mnt/c/Users/<Windows のユーザー名>/Documents/GitHub/nix-config#wsl
 ```
 
 ## ログオン時に起動するタスク
