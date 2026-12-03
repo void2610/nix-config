@@ -13,11 +13,6 @@ let
       name = "uloop-dispatcher-darwin-amd64.tar.gz";
       sha256 = "83accc927e63bdc53c9f6c8318bfc392930e368bfca9c88ddff4fadcd444fec8";
     };
-    # Windows 機の WSL (NixOS) の Worker から Windows 側の Unity Editor を操作するため、linux 版も持つ。
-    x86_64-linux = {
-      name = "uloop-dispatcher-linux-amd64.tar.gz";
-      sha256 = "51d902401b58e73703b04690ca2a8ce09943424a42d86e2471dd5c1199ea0036";
-    };
   };
   asset =
     assets.${pkgs.stdenv.hostPlatform.system}
@@ -52,8 +47,7 @@ pkgs.stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
-  # linux 版は fixup で patchelf しないため、動的リンクだった場合は WSL 側の programs.nix-ld (nixos/modules/base.nix) で起動させる。
-  # Darwin と WSL のホスト向け CLI としてメタデータを付け、Home Manager から扱いやすくする。
+  # Darwin ホスト向けの CLI としてメタデータを付け、Home Manager から扱いやすくする。
   meta = with pkgs.lib; {
     description = "Native dispatcher CLI for Unity CLI Loop (uLoopMCP V3)";
     homepage = "https://github.com/hatayama/unity-cli-loop";

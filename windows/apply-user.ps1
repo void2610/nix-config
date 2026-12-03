@@ -73,6 +73,25 @@ if (-not (Test-Path $unityExe)) {
 }
 if (-not (Test-Path (Join-Path $cfg.Unity.ProjectPath 'ProjectSettings'))) { $pending += "Unity プロジェクトの clone ($($cfg.Unity.ProjectPath))" }
 
+# 4b. uloop (Windows 版): Editor の uloop は本人だけが開ける Windows の名前付きパイプで待ち受けるため、WSL の Linux 版からは届かない。
+# Windows 版の dispatcher を決まった場所に置き、WSL からは interop でこれを起動する (home-linux/profiles/wsl.nix の uloop)。
+# 版の入れ替えを検出できるよう、置いた版を横のファイルに残す
+$uloopExe = Join-Path $cfg.Uloop.Dir 'uloop.exe'
+$uloopVer = Join-Path $cfg.Uloop.Dir 'version.txt'
+if (-not (Test-Path $uloopExe) -or -not (Test-Path $uloopVer) -or ((Get-Content $uloopVer -Raw).Trim() -ne $cfg.Uloop.Version)) {
+  $zip = Join-Path $env:TEMP "uloop-dispatcher-windows-amd64-$($cfg.Uloop.Version).zip"
+  $url = "https://github.com/hatayama/unity-cli-loop/releases/download/dispatcher-v$($cfg.Uloop.Version)/uloop-dispatcher-windows-amd64.zip"
+  Write-WinhostLog $log "uloop: downloading $url"
+  Invoke-WebRequest -Uri $url -OutFile $zip
+  $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+  if ($hash -ne $cfg.Uloop.Sha256) { throw "uloop: sha256 mismatch ($hash)" }
+  New-Item -ItemType Directory -Force -Path $cfg.Uloop.Dir | Out-Null
+  Expand-Archive -Path $zip -DestinationPath $cfg.Uloop.Dir -Force
+  Remove-Item $zip
+  Set-Content -Path $uloopVer -Value $cfg.Uloop.Version -Encoding utf8
+  Write-WinhostLog $log "uloop: installed $($cfg.Uloop.Version) to $uloopExe"
+}
+
 # 5. NixOS-WSL: WSL が使える状態なら公式リリースを sha256 で検証して登録する
 $distro = $cfg.Wsl.Distro
 if (-not (Test-WslReady)) {

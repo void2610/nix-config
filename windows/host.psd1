@@ -31,6 +31,17 @@
     ProjectPath = 'C:\Users\izumi\Documents\GitHub\particle-culture'
   }
 
+  # WSL の Worker が Windows の Editor を操作するための uloop (Windows 版 dispatcher)。
+  # Editor は Windows の名前付きパイプで待ち受けるので、WSL からはこの exe を interop で起動する。
+  # 置き場はユーザー名を含まない固定パスにし、home-linux/profiles/wsl.nix から同じパスで指せるようにする
+  Uloop = @{
+    # Mac 側 (pkgs/uloop-cli.nix) と同じ版に揃える
+    Version = '3.8.2'
+    # 公式リリースの uloop-dispatcher-windows-amd64.zip.sha256 の値
+    Sha256 = '72680ecf312b66f77913ca653f784f47c07dc6d9bef5ddbb531ef95ac3a06771'
+    Dir = 'C:\Unity\uloop'
+  }
+
   Wsl = @{
     Distro = 'NixOS'
     # NixOS-WSL の公式リリース。sha256 は公開されている nixos.wsl.sha256 の値

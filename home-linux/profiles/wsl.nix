@@ -1,7 +1,12 @@
 { pkgs, ... }:
 let
   # Windows 側で常駐する Unity Editor を WSL の Worker から操作するための CLI。
-  uloopCli = import ../../pkgs/uloop-cli.nix { inherit pkgs; };
+  # Editor の uloop は本人だけが開ける Windows の名前付きパイプで待ち受けるため、Linux 版の dispatcher からは届かない。
+  # windows/apply-user.ps1 が置く Windows 版 (host.psd1 の Uloop.Dir) を interop で起動する。
+  # /mnt/c 配下のカレントディレクトリは Windows のパスに読み替えて渡されるので、プロジェクト内で叩けばそのまま対象が決まる
+  uloop = pkgs.writeShellScriptBin "uloop" ''
+    exec /mnt/c/Unity/uloop/uloop.exe "$@"
+  '';
 
   # URL を Windows 側の既定ブラウザで開くコマンド。claude / codex のログインなどが BROWSER 経由でブラウザを開く。
   # 以前は wslu の wslview を使っていたが、wslu は開発終了で nixpkgs から消えたため、explorer.exe に渡す最小の代わりを置く。
@@ -12,11 +17,11 @@ let
 in
 {
   # Quartetto の Worker として動かすエージェント CLI と、Editor 操作用の uloop を入れる。
-  # Mac は Homebrew で claude-code を追っているが、NixOS では Homebrew が無いので nixpkgs 版を使う
+  # Mac は Homebrew で claude-code を追っているが、NixOS では Homebrew が無いので nixpkgs 版を使う。
+  # w1 の Worker は Claude だけで回すので codex は入れない
   home.packages = with pkgs; [
     claude-code
-    codex
-    uloopCli
+    uloop
     # Worker が URL を Windows 側で開くときに使う (上の let を参照)
     wslview
   ];

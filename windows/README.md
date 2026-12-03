@@ -5,7 +5,7 @@ Windows デスクトップ 1 台を、Quartetto のワーカーと GitHub Action
 | 層 | 実体 | 宣言の置き場 |
 |---|---|---|
 | Windows 本体 | Unity Editor・Hub・ダイアログ番人・CI ランナー・Tailscale | `windows/host.psd1` と `apply-admin.ps1` / `apply-user.ps1` |
-| WSL2 (NixOS-WSL) | Worker (claude / codex)・uloop・git・sshd | `nixos/` と `home-linux/profiles/wsl.nix` (`.#wsl`) |
+| WSL2 (NixOS-WSL) | Worker (claude)・uloop (Windows 版を interop で起動)・git・sshd | `nixos/` と `home-linux/profiles/wsl.nix` (`.#wsl`) |
 
 Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` に値を集め、スクリプトを何度流しても同じ状態に収束するよう冪等に書いている。
 
@@ -60,7 +60,8 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 
 ## ネットワーク
 
-- `.wslconfig` は `networkingMode=mirrored`。WSL から Windows 側の `localhost:<ポート>` (uloop / MCP) にそのまま届く
+- `.wslconfig` は `networkingMode=mirrored`。WSL から Windows 側の `localhost:<ポート>` (MCP など) にそのまま届く
+- uloop だけは例外で、Editor 側が本人だけが開ける Windows の名前付きパイプで待ち受けるため、Linux 版の uloop からは届かない。`apply-user.ps1` が Windows 版を `C:\Unity\uloop\uloop.exe` に置き、WSL の `uloop` はそれを interop で起動する薄い包みにしている。Unity プロジェクト (`/mnt/c/...`) の中で `uloop status` を叩けば Editor に届く
 - mirrored では Windows とポートを共有するので、WSL の sshd は 2222 番 (Windows の OpenSSH と衝突させない)
 - mirrored では WSL への外からの接続が Hyper-V ファイアウォールで既定で遮断されるため、`apply-admin.ps1` が 2222 番だけ開ける
 - 外からは Tailscale (Windows 側) 経由で `ssh -p 2222 shuya@w1` で入る
@@ -93,7 +94,7 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 5. Windows 側の gh にログインする: `gh auth login -s admin:org` と `gh auth setup-git`。非公開リポジトリの clone とランナー登録トークンの発行に使う
 6. パスワードマネージャーの `nix-config sops age key` を `%USERPROFILE%\.config\sops\age\keys.txt` に置く。WSL の NixOS が GitHub の SSH 鍵を復号するのに使う
 7. Unity アカウントにサインインし (`unity auth login` でブラウザが開く)、ライセンスと規約に同意する。同意の後は `unity terms accept --yes` と `unity license activate --personal --accept-eula` で済む。ライセンスが無いと Editor は「License error」で止まるので、それまでは `unity-editor.disabled` を置いて常駐を止めておく
-8. WSL の中で `claude` と `codex` にログインする
+8. WSL の中で `claude auth login` を流し、開いたブラウザで承認してコードを貼る
 
 ## ダイアログ番人の規則を足す
 
