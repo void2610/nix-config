@@ -40,8 +40,16 @@ function Test-WslReady {
     $lastBoot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
     if ((Get-Item $marker).LastWriteTime -gt $lastBoot) { return $false }
   }
+  # 機能が「有効」と記録されていても、同時に入った累積更新に処理を潰されると本体 (Host Compute Service) が入らないことがある。
+  # その場合も wsl --status は 0 を返すので、WSL2 の VM を起こす vmcompute サービスがあるかで判断する
+  if (-not (Get-Service vmcompute -ErrorAction SilentlyContinue)) { return $false }
   $null = & wsl.exe --status 2>&1
   return ($LASTEXITCODE -eq 0)
+}
+
+# WSL2 の VM 基盤 (仮想マシン プラットフォーム) の本体が入っているか。apply-admin.ps1 が入れ直すかの判断に使う
+function Test-VmPlatformPayload {
+  [bool](Get-Service vmcompute -ErrorAction SilentlyContinue)
 }
 
 # Unity CLI の実行ファイル。Unity Hub 4 は MSIX になり headless のコマンドが単体の Unity CLI (winget の Unity.CLI) に移ったため、

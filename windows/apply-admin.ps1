@@ -74,6 +74,15 @@ if ($env:COMPUTERNAME -ne $cfg.ComputerName) {
 if (-not (Test-WslReady)) {
   Write-WinhostLog $log 'wsl: installing (no distribution)'
   & wsl.exe --install --no-distribution 2>&1 | ForEach-Object { Write-WinhostLog $log ("  " + "$_".Replace("`0", '')) }
+  # 機能は有効と記録されたのに本体が無い (同時に入った累積更新に処理を潰された) 場合、wsl --install は何もしないので、
+  # 状態を記録したうえで DISM で入れ直す (3010 = 再起動で反映、が期待する結果)
+  if (-not (Test-VmPlatformPayload)) {
+    & dism.exe /online /get-featureinfo /featurename:VirtualMachinePlatform /English 2>&1 |
+      Where-Object { "$_" -match 'State|Restart' } | ForEach-Object { Write-WinhostLog $log "  dism: $_" }
+    & dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart /English 2>&1 |
+      Where-Object { "$_" -match '\S' -and "$_" -notmatch '%' } | ForEach-Object { Write-WinhostLog $log "  dism enable: $_" }
+    Write-WinhostLog $log "wsl: dism enable-feature exit=$LASTEXITCODE"
+  }
   $rebootReasons += 'WSL の有効化'
 } else {
   & wsl.exe --update 2>&1 | Out-Null
