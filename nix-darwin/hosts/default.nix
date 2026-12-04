@@ -58,6 +58,8 @@ let
         { quartetto.relay.host = "m1"; }
         # quartetto の Conductor を m1 のローカルで常駐させる (R-37、FIX-32)。中継モジュールのトークンを使う
         ../modules/quartetto-conductor.nix
+        # w1 の Windows 本体に管理者として入る名前 (w1-win)。Conductor が UAC 無しで管理者の作業を流すのに使う
+        ../modules/w1-win-ssh.nix
         # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
         ../modules/darwin-rebuild-sudo.nix
       ];

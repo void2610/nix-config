@@ -24,8 +24,10 @@ Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` �
 ## 適用
 
 ```powershell
-# 管理者が要るもの (UAC の確認が 1 回出る): 電源・Windows Update・winget・コンピューター名・WSL・Hyper-V ファイアウォール
+# 管理者が要るもの (UAC の確認が 1 回出る): 電源・Windows Update・winget・コンピューター名・WSL・Hyper-V ファイアウォール・OpenSSH Server
 pwsh -File windows\apply-admin.ps1
+# OpenSSH Server だけを入れ直すとき (apply-admin.ps1 から呼ばれるものと同じ。wsl --update を流さないので WSL を止めない)
+pwsh -File windows\apply-openssh.ps1
 # 利用ユーザーのまま流すもの: .wslconfig・ランナー本体・Unity Editor・NixOS-WSL の登録と nixos-rebuild・ログオン時タスク
 pwsh -File windows\apply-user.ps1
 # ランナーの組織への登録 (一度だけ。gh に admin:org 付きでログイン済みであること)
@@ -86,6 +88,7 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 - mirrored では Windows とポートを共有するので、WSL の sshd は 2222 番 (Windows の OpenSSH と衝突させない)
 - mirrored では WSL への外からの接続が Hyper-V ファイアウォールで既定で遮断されるため、`apply-admin.ps1` が 2222 番だけ開ける
 - 外からは Tailscale (Windows 側) 経由で `ssh -p 2222 shuya@w1` で入る
+- Windows 本体にも OpenSSH Server (22 番、`apply-openssh.ps1`、host.psd1 の `OpenSsh`) を立てている。UAC の「はい」はセキュアデスクトップに出て遠隔からは押せないが、管理者の利用者 (izumi) に鍵で入ったセッションは最初から昇格している (`whoami /groups` に High Mandatory Level) ので、管理者の作業はここから流す。m1 からは `ssh w1-win` (`nix-darwin/modules/w1-win-ssh.nix`)。鍵は WSL の sshd と同じもの、Hub の証明書 (principal `shuya`) も `administrators_authorized_keys` の `cert-authority` の行で受け入れる。パスワードでは入れず、ファイアウォールは Tailscale のアドレス (100.64.0.0/10) からだけ開ける。既定のシェルは PowerShell 7
 - mirrored は既定で Windows 自身から自分の LAN / Tailscale アドレスへの折り返しを通さないので、`.wslconfig` の `hostAddressLoopback=true` で許している (w1 の上で `Test-NetConnection w1 -Port 2222` で確かめられる)
 - `vmIdleTimeout=-1` と keepalive タスクで、WSL が放置で止まらないようにしている
 
@@ -108,7 +111,7 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 
 自動化できない、またはアカウントの操作になるものだけ。
 
-1. `apply-admin.ps1` の UAC 確認で「はい」を押す
+1. `apply-admin.ps1` の UAC 確認で「はい」を押す。OpenSSH Server が入った後は、管理者の作業は m1 から `ssh w1-win` で流せるので、ここで押すのは最初の 1 回だけでよい
 2. Autologon (`autologon` コマンド) で Windows のパスワードを入れ、自動ログインを有効にする。再起動後に無人でデスクトップが立つことが、Editor 常駐とランナーの前提。Microsoft アカウントなら Username はメールアドレス、Domain はコンピューター名。「Windows Hello サインインのみを許可する」が有効だとパスワードが違うと言われるので、先に切り、一度パスワードでサインインし直しておく
 3. 再起動する (WSL の有効化とコンピューター名の変更の反映)
 4. Tailscale にログインする。設定で「Run unattended」を有効にし、ログイン前から tailnet につながるようにする
