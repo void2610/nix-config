@@ -20,6 +20,8 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m5"; }
+        # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
+        ../modules/human-ssh-client.nix
         # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
         ../modules/darwin-rebuild-sudo.nix
       ];
@@ -56,6 +58,10 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m1
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m1"; }
+        # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
+        ../modules/human-ssh-client.nix
+        # m5 など別の Mac から m1 に鍵で入れるよう、w1 と同じ公開鍵を sshd に登録する (server 専用)
+        ../modules/human-ssh-server.nix
         # quartetto の Conductor を m1 のローカルで常駐させる (R-37、FIX-32)。中継モジュールのトークンを使う
         ../modules/quartetto-conductor.nix
         # w1 の Windows 本体に管理者として入る名前 (w1-win)。Conductor が UAC 無しで管理者の作業を流すのに使う
