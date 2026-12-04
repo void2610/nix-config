@@ -82,6 +82,29 @@
     User = 'shuya'
   }
 
+  # Windows 本体の OpenSSH Server (apply-openssh.ps1)。UAC の「はい」はセキュアデスクトップに出て、WSL の sshd (2222 番) 経由では押せない。
+  # 管理者のアカウントに鍵で入ったセッションは最初から昇格した (High Mandatory Level の) トークンで動くので、
+  # m1 から管理者の作業を UAC 無しで流せるよう、Windows 本体にも 22 番で sshd を立てる
+  OpenSsh = @{
+    # Windows の既定の番号。WSL の sshd は mirrored で同じ番号の空間を使うため 2222 に逃がしてある (Wsl.SshPort)
+    Port = 22
+    # 外からは Tailscale でしか入らせない。Tailscale のアドレス (CGNAT の範囲) だけに開け、LAN からは届かせない
+    AllowFrom = '100.64.0.0/10'
+    # 鍵で入るセッションの既定のシェル。cmd では PowerShell の命令を渡すときの引用が崩れやすいので PowerShell 7 にする
+    DefaultShell = 'C:\Program Files\PowerShell\7\pwsh.exe'
+    # 管理者として受け入れる公開鍵。WSL の sshd (nixos/modules/sshd.nix の authorizedKeys) と同じものを置き、
+    # m1 の Conductor・Worker・人間が w1 の WSL に入るのと同じ鍵で Windows 本体にも入れるようにする。片方を変えたらもう片方も変える
+    AuthorizedKeys = @(
+      'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC94HxMTYyvTtGbNK8QZ8rGEa1aByeaHDxGZMGoVSoULHb9uQepL0f8NaTd6nbsmU0z54fEvWfDZ/45qoTuYfsizOPTfU5lHELBMrejVEkvmMRq4PM/8fA0Uw7QwYKH6Z+DyiEp6lYJ8Sp4TJmvgIVJagppAKahCAeTwNXalH5t4cLHtHeN7i2K9HL4rD5BcYcT6eBCENyZjXiDAzn9VrBXmoPUIxAoIdKfEutorTVRp1htNMxeI3WppNd0AYHO7G97k3oZhcFlhiJ/N9mO4n+jgW7zX2MY6azJwjqJz0lKM+vhInPJBSKReVD8khd5Wq8uGxBL0gI3H2d8Cqf1H17rjrnWIzi9VK6U0sThB9p2bK3/1gjJVaFIalx5tdL2cSgEZoqeeEu9jcZpWSJAo925ZqXbCFcFrvmnnqlPWPTgV/t8r9hOv20CwujmTKK3ugFpd/kocZqqVNId+HsuX/8jwObIVsMBJ3Rbg22ZHfG75gGyi+SYNyljFWtL5pRXTnM='
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICG+MrUfqhN3jNVj/+E6h8AAPQRBqkQd6CfH/uTwhsIu'
+      'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCNSORoWHn1wTWVjgfl2qvSyEBEr8dMz/Vb6NaiZzaOr9WlRWLQJvukmD4BjVE7i7EwIbDdm5+Wyv0jAbIgPIA6T9cwL2EZSIPbEh4MYIR7VIlN1wwzRmRTZwV5DtAo4HWEhQ2yOKjVO5irHqxzFiRveV9jgqDTj9usS8aVA/EmQnkD47geh2/UBfDFwzTbCgp9sDgMAScG1IDJtTD8asb82SgxYVba5D67tMAqhIzWmrxilVHf04dcQ3K76yP0eYjhxFvIPLXxBi+DwNaTnUWIJGPCyc4yVEx7uJQ78MXnJefgb2s0+fdgFSYvDc9e4zNmrZL+EDg3isowNHMooDnvslmHKo/I1wSJJAUZloPx4xbNwIyjVf+Qp6iAdLmCVpL+vs6hR/H9lTUCiBPNNqGBYlESFDZ2ne58yjV1EWlN/qNsg2+6fo7wFyjpq0myQjXVH3fU2biC4VQWBHoj2FTxramkB2JFnbP1UqOqMnmibhhrmdeQIkOZzd5tbOkpv9s='
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM5SDsddSxs+cB2RYRg34c07rY+jjCgyFXx7t2rkut/9'
+    )
+    # Hub が発行する SSH 証明書も受け入れる。CA の公開鍵は WSL・Mac と同じ nix-darwin/files/quartetto_ca.pub を読む。
+    # 証明書の principal は executor の ssh_user (w1 は WSL の shuya) なので、Windows のユーザー名 (izumi) で入るときもその principal を許す
+    CaPrincipals = 'shuya'
+  }
+
   Runner = @{
     Dir = 'C:\actions-runner'
     # actions/runner の公式リリース。sha256 はリリースノートに載っている値

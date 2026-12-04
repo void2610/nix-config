@@ -105,6 +105,9 @@ if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
   }
 }
 
+# 7. Windows 本体の OpenSSH Server: m1 から管理者の作業を UAC 無しで流す口。単独でも流せるよう別のスクリプトに分けてある
+& (Join-Path $PSScriptRoot 'apply-openssh.ps1')
+
 if ($rebootReasons.Count -gt 0) {
   # 再起動待ちの理由を残し、apply-user.ps1 と人間の両方が分かるようにする
   Set-Content -Path (Join-Path (Get-WinhostLogDir) 'reboot-required.txt') -Value ($rebootReasons -join "`n") -Encoding utf8
