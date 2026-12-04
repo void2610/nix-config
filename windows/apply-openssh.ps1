@@ -22,11 +22,19 @@ Write-WinhostLog $log '=== apply-openssh start ==='
 # 1. 本体: Windows の任意の機能 (OpenSSH.Server) として入れる。Microsoft が Windows Update で面倒を見る版を使うため winget の Preview 版は使わない
 $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
 if ($cap.State -ne 'Installed') {
-  Write-WinhostLog $log "openssh: installing $($cap.Name)"
-  Add-WindowsCapability -Online -Name $cap.Name | Out-Null
-  Write-WinhostLog $log "openssh: installed $((Get-WindowsCapability -Online -Name $cap.Name).State)"
+  Write-WinhostLog $log "openssh: installing $($cap.Name) (state $($cap.State))"
+  $r = Add-WindowsCapability -Online -Name $cap.Name
+  Write-WinhostLog $log "openssh: add-capability restart_needed=$($r.RestartNeeded) state=$((Get-WindowsCapability -Online -Name $cap.Name).State)"
 } else {
   Write-WinhostLog $log "openssh: $($cap.Name) already installed"
+}
+# 保留中の更新と重なると、機能は Staged で止まり、再起動するまで sshd のサービスが作られない (w1 で実際に起きた)。
+# サービスが無いうちに設定を書くと、既定の sshd_config (管理者の鍵を administrators_authorized_keys から読む Match の区画) が作られなくなるため、
+# ここで止めて再起動待ちの印を残し、再起動の後にもう一度流してもらう
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+  Set-Content -Path (Join-Path (Get-WinhostLogDir) 'reboot-required.txt') -Value 'OpenSSH Server の導入 (再起動の後に apply-openssh.ps1 を流し直す)' -Encoding utf8
+  Write-WinhostLog $log 'REBOOT REQUIRED: sshd service not present yet; rerun after reboot'
+  exit 3010
 }
 
 # 2. 既定のシェル: sshd が読むレジストリの値。鍵で入った後の命令を PowerShell 7 で受ける
@@ -56,13 +64,15 @@ $block = @(
   'PubkeyAuthentication yes'
   $end
 ) -join "`n"
-$text = (Get-Content -Raw -Path $configPath) -replace "`r`n", "`n"
+# 土台は毎回 OpenSSH に同梱の既定の設定にする。いまのファイルを土台にすると、前回の失敗で崩れた内容 (Match の区画が無いなど) を引き継いでしまう
+$defaultPath = Join-Path $env:windir 'System32\OpenSSH\sshd_config_default'
+$text = if (Test-Path $defaultPath) { (Get-Content -Raw -Path $defaultPath) -replace "`r`n", "`n" } else { (Get-Content -Raw -Path $configPath) -replace "`r`n", "`n" }
 # 前回差し込んだ区画を外してから入れ直す。宣言が変わっても同じ形に収束させるため
 $text = [regex]::Replace($text, "(?s)$([regex]::Escape($begin)).*?$([regex]::Escape($end))\n?", '')
 # 既定の設定の Port・PasswordAuthentication は注釈のままだが、念のため有効な行があれば注釈にして、差し込んだ行だけを効かせる
 $text = [regex]::Replace($text, '(?m)^(Port|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication)\s', '#$1 ')
 $text = "$block`n$text"
-$current = (Get-Content -Raw -Path $configPath) -replace "`r`n", "`n"
+$current = if (Test-Path $configPath) { (Get-Content -Raw -Path $configPath) -replace "`r`n", "`n" } else { '' }
 if ($text -ne $current) {
   [IO.File]::WriteAllText($configPath, $text, (New-Object Text.UTF8Encoding($false)))
   $changed = $true

@@ -107,6 +107,8 @@ if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
 
 # 7. Windows 本体の OpenSSH Server: m1 から管理者の作業を UAC 無しで流す口。単独でも流せるよう別のスクリプトに分けてある
 & (Join-Path $PSScriptRoot 'apply-openssh.ps1')
+# 機能が Staged で止まり再起動待ちのとき、apply-openssh.ps1 は 3010 で終わる。下で再起動待ちの印を消さないよう理由に足す
+if ($LASTEXITCODE -eq 3010) { $rebootReasons += 'OpenSSH Server の導入' }
 
 if ($rebootReasons.Count -gt 0) {
   # 再起動待ちの理由を残し、apply-user.ps1 と人間の両方が分かるようにする
