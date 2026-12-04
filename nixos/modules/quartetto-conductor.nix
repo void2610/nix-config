@@ -1,0 +1,303 @@
+# m1 の Conductor が止まったときの控えとして、w1 で Conductor を待機させる (手本は nix-darwin/modules/quartetto-conductor.nix)。
+# Conductor が2つ動くと起こしや Console の返事を取り合うため、普段は止めておき、m1 に届かない間が続いたときだけ起動する
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  username = config.wsl.defaultUser;
+  homeDir = config.users.users.${username}.home;
+  # /mnt/c は改行と速さの問題があるため、Conductor の作業フォルダは WSL の側に置く
+  repoDir = "${homeDir}/Documents/GitHub/quartetto";
+  artifactsDir = "${homeDir}/Documents/claude-artifacts";
+  # m1 と同じ Hub のトークンを使い、引き継いだ後も Hub からは同じ Conductor に見せる
+  tokenPath = config.sops.secrets.quartetto_relay_token_m1.path;
+  hubUrl = "https://quartetto-hub.void2610.workers.dev";
+  relayHost = "w1";
+  # Tailscale の名前。Mac の ssh 設定にある別名 m1 は w1 では引けない
+  watchTarget = "m1server";
+  # 1分おきの見張りで10回 (10分) 続けて届かなければ引き継ぐ
+  missLimit = 10;
+  stateDir = "${homeDir}/.local/state/quartetto";
+  claude = "/etc/profiles/per-user/${username}/bin/claude";
+  bridgePointer = "${homeDir}/.claude/projects/${
+    builtins.replaceStrings [ "/" ] [ "-" ] repoDir
+  }/bridge-pointer.json";
+  resumeState = "${homeDir}/.local/share/quartetto/conductor-resume";
+
+  # 信頼ダイアログが書く値そのもの。無いと remote-control のセッションが信頼の確認で止まる
+  trustDefaults = builtins.toJSON {
+    allowedTools = [ ];
+    mcpContextUris = [ ];
+    mcpServers = { };
+    enabledMcpjsonServers = [ ];
+    disabledMcpjsonServers = [ ];
+    hasClaudeMdExternalIncludesApproved = false;
+    hasClaudeMdExternalIncludesWarningShown = false;
+  };
+
+  # m1 と同じく、同期された古い版を止めて marketplace の最新版を動かす
+  conductorSettings = pkgs.writeText "quartetto-conductor-settings.json" (
+    builtins.toJSON {
+      enabledPlugins = {
+        "quartetto-conductor@synced" = false;
+        "quartetto-conductor@quartetto" = true;
+      };
+      permissions.additionalDirectories = [ artifactsDir ];
+    }
+  );
+
+  # Console の画像の縮小に Pillow が要る
+  pythonWithPillow = pkgs.python3.withPackages (ps: [ ps.pillow ]);
+
+  conductorPath = builtins.concatStringsSep ":" [
+    # G-11 の pnpm verify を Node.js 24 (LG-04) で動かす
+    "${pkgs.nodejs_24}/bin"
+    "${pythonWithPillow}/bin"
+    "${pkgs.pnpm}/bin"
+    "${pkgs.git}/bin"
+    "${pkgs.gh}/bin"
+    "${pkgs.jq}/bin"
+    "${pkgs.curl}/bin"
+    "${pkgs.openssh}/bin"
+    "${pkgs.procps}/bin"
+    "${pkgs.coreutils}/bin"
+    "${pkgs.gnugrep}/bin"
+    # claude は Home Manager の版 (Mac と同じ版にそろえたもの) を使う
+    "/etc/profiles/per-user/${username}/bin"
+    "/run/current-system/sw/bin"
+  ];
+
+  startScript = pkgs.writeShellScript "quartetto-conductor-start" ''
+    export PATH=${conductorPath}
+    dry=''${QT_CONDUCTOR_DRY_RUN:-}
+    log() { echo "$(date '+%Y-%m-%dT%H:%M:%S%z') $*"; }
+
+    # 起動直後は sops-nix がまだトークンを置いていないことがあるため、最大 10 分待つ
+    i=0
+    while [ ! -s ${tokenPath} ] && [ "$i" -lt 600 ] && [ -z "$dry" ]; do
+      sleep 1
+      i=$((i+1))
+    done
+    if [ ! -r ${tokenPath} ] || [ ! -s ${tokenPath} ]; then
+      log "Hub のトークン (${tokenPath}) を読めません"
+      exit 1
+    fi
+    [ -n "$dry" ] && log "空走り: トークンのファイルを読めます"
+
+    if [ ! -d ${repoDir}/.git ]; then
+      log "${repoDir} に quartetto のクローンがありません"
+      [ -z "$dry" ] && sleep 300
+      exit 1
+    fi
+
+    # ~/.claude.json は Worker の claude も書き換えるため、信頼済みなら触らず、書くときは一時ファイルから置き換える
+    claude_json=${homeDir}/.claude.json
+    if ! jq -e --arg p ${repoDir} '.projects[$p].hasTrustDialogAccepted == true' "$claude_json" >/dev/null 2>&1; then
+      if [ -n "$dry" ]; then
+        log "空走り: ${repoDir} はまだ信頼されていません (本番では書き込みます)"
+      else
+        [ -f "$claude_json" ] || echo '{}' > "$claude_json"
+        tmp="$claude_json.quartetto-conductor.$$"
+        if jq --arg p ${repoDir} --argjson d '${trustDefaults}' \
+          '.projects[$p] = ((.projects[$p] // $d) + {hasTrustDialogAccepted: true})' \
+          "$claude_json" > "$tmp"; then
+          chmod 600 "$tmp"
+          mv "$tmp" "$claude_json"
+          log "${repoDir} を信頼済みにしました"
+        else
+          rm -f "$tmp"
+          log "~/.claude.json を読めず、信頼を書けませんでした"
+          exit 1
+        fi
+      fi
+    fi
+
+    plugin=quartetto-conductor@quartetto
+    installed() {
+      ${claude} plugin list --json 2>/dev/null |
+        jq -e --arg id "$plugin" '[.. | objects | select(.id? == $id and .scope? == "user")] | length > 0' >/dev/null
+    }
+    installed_sha() {
+      jq -r --arg id "$plugin" '.plugins[$id][]? | select(.scope == "user") | .gitCommitSha // empty' \
+        ${homeDir}/.claude/plugins/installed_plugins.json 2>/dev/null
+    }
+    marketplace_sha() {
+      git -C ${homeDir}/.claude/plugins/marketplaces/quartetto rev-parse HEAD 2>/dev/null
+    }
+    if [ -n "$dry" ]; then
+      if installed; then log "空走り: $plugin は入っています"; else log "空走り: $plugin はまだ入っていません (本番では marketplace から入れます)"; fi
+    else
+      # marketplace の取得は GitHub への接続が要るため、失敗したら間を置いてやり直す
+      refreshed=0
+      for attempt in 1 2 3 4 5; do
+        if ${claude} plugin marketplace list 2>/dev/null | grep -q "quartetto"; then
+          ${claude} plugin marketplace update quartetto >/dev/null 2>&1 && refreshed=1
+        else
+          ${claude} plugin marketplace add void2610/quartetto >/dev/null 2>&1 && refreshed=1
+        fi
+        [ "$refreshed" = 1 ] && break
+        sleep 30
+      done
+      if [ "$refreshed" = 1 ] && installed && [ -n "$(marketplace_sha)" ] && [ "$(installed_sha)" = "$(marketplace_sha)" ]; then
+        :
+      elif [ "$refreshed" = 1 ]; then
+        # plugin.json の version が変わらないため plugin update は新しいコミットを取らない。入れ直して最新にする
+        if installed; then ${claude} plugin uninstall "$plugin" --scope user >/dev/null 2>&1; fi
+        ${claude} plugin install "$plugin" --scope user >/dev/null 2>&1 || log "$plugin を入れられませんでした"
+      else
+        log "marketplace quartetto を取得できず、入っている $plugin のまま起動します"
+      fi
+      # ガードの無い Conductor を bypassPermissions で動かさないよう、最新版が無ければ起動しない
+      if ! installed; then
+        log "$plugin が入っていないため、Conductor を起動しません"
+        exit 1
+      fi
+    fi
+
+    # 起動し直しで会話と文脈を失わないよう、前回のセッションにつなぎ直す
+    sid=$(jq -r '.sessionId // empty' ${bridgePointer} 2>/dev/null)
+    if [ -n "$sid" ] && [ -z "$dry" ]; then
+      prev_pid=$(jq -r '.pid // empty' ${bridgePointer} 2>/dev/null)
+      if [ -n "$prev_pid" ] && [ "$prev_pid" != "$$" ] && ps -p "$prev_pid" -o args= 2>/dev/null | grep -q "remote-control"; then
+        log "前の Conductor (pid $prev_pid) がまだ動いているため、止まるのを待ちます"
+        sleep 30
+        exit 1
+      fi
+      mkdir -p "$(dirname ${resumeState})"
+      last_sid="" fails="" last_at=""
+      read -r last_sid fails last_at 2>/dev/null < ${resumeState}
+      now=$(date +%s)
+      # 5 分もたずに落ちた起動は、つなぎ直しの失敗とみなす
+      if [ "$last_sid" = "$sid" ] && [ $((now - ''${last_at:-0})) -lt 300 ]; then
+        fails=$((''${fails:-0} + 1))
+      else
+        fails=0
+      fi
+      if [ "$fails" -ge 3 ]; then
+        mv ${bridgePointer} "${bridgePointer}.bak-$now"
+        rm -f ${resumeState}
+        log "セッション $sid に 3 回続けてつなぎ直せなかったため、記録を退避して新しいセッションを作ります"
+        sid=""
+      else
+        echo "$sid $fails $now" > ${resumeState}
+      fi
+    fi
+
+    cd ${repoDir} || exit 1
+    if [ -n "$sid" ]; then
+      set -- ${claude} remote-control --permission-mode bypassPermissions --session-id "$sid" --name Conductor --settings ${conductorSettings}
+      log "前回のセッション $sid につなぎ直します"
+    else
+      # --spawn session が無いと人間のアプリにフォルダが出ず、セッションを始められない
+      set -- ${claude} remote-control --permission-mode bypassPermissions --spawn session --name Conductor --settings ${conductorSettings}
+      log "Conductor を新しいセッションで起動します"
+    fi
+    if [ -n "$dry" ]; then
+      log "空走り: QT_HUB_URL=$QT_HUB_URL QT_HUB_TOKEN_FILE=$QT_HUB_TOKEN_FILE QT_RELAY_HOST=$QT_RELAY_HOST HOME=$HOME"
+      log "空走り: node $(node -v) / $(python3 -c 'import PIL; print("Pillow", PIL.__version__)') / pnpm $(pnpm -v) / $(gh --version | head -1) / $(git --version) / claude $(${claude} --version)"
+      log "空走り: cwd=$(pwd)"
+      log "空走り: exec $*"
+      exit 0
+    fi
+    exec "$@"
+  '';
+
+  # m1 の 22 番に TCP で届くかだけを見る (w1 の鍵は m1 に入っていないため ssh の認証には頼らない)
+  takeoverScript = pkgs.writeShellScript "quartetto-conductor-takeover" ''
+    export PATH=${pkgs.netcat-openbsd}/bin:${pkgs.coreutils}/bin:${pkgs.systemd}/bin
+    target=''${QT_TAKEOVER_TARGET:-${watchTarget}}
+    state=''${QT_TAKEOVER_STATE_DIR:-${stateDir}}
+    dry=''${QT_TAKEOVER_DRY_RUN:-}
+    mkdir -p "$state"
+    misses_file="$state/takeover-misses"
+    # 引き継いだ印。m1 が戻っても w1 を勝手に止めると Conductor が消えるため、印がある間は動かし続け、戻しは人と Conductor が決める
+    marker="$state/took-over"
+    start() {
+      if [ -n "$dry" ]; then
+        echo "空走り: systemctl --user start quartetto-conductor.service"
+      else
+        systemctl --user start quartetto-conductor.service
+      fi
+    }
+    if [ -e "$marker" ]; then
+      echo "引き継ぎ済み ($marker) のため Conductor を動かしたままにします"
+      start
+      exit 0
+    fi
+    if nc -z -w 5 "$target" 22 >/dev/null 2>&1; then
+      [ -s "$misses_file" ] && echo "$target に届きました。数え直します"
+      rm -f "$misses_file"
+      exit 0
+    fi
+    misses=$(( $(cat "$misses_file" 2>/dev/null || echo 0) + 1 ))
+    echo "$misses" > "$misses_file"
+    echo "$target の 22 番に届きません ($misses/${toString missLimit})"
+    if [ "$misses" -ge ${toString missLimit} ]; then
+      date '+%Y-%m-%dT%H:%M:%S%z' > "$marker"
+      rm -f "$misses_file"
+      echo "$target に ${toString missLimit} 回続けて届かなかったため、w1 で Conductor を起動します"
+      start
+    fi
+  '';
+in
+{
+  sops.secrets.quartetto_relay_token_m1 = {
+    owner = username;
+    group = "users";
+    mode = "0400";
+  };
+
+  systemd.user.services.quartetto-conductor = {
+    description = "Quartetto Conductor (m1 の控え)";
+    # 既定では起動しない。見張りの timer が引き継ぐときだけ start する
+    unitConfig = {
+      ConditionUser = username;
+      # 落ち続けても systemd が諦めず、Restart で起こし続ける
+      StartLimitIntervalSec = 0;
+    };
+    serviceConfig = {
+      ExecStart = "${startScript}";
+      Restart = "always";
+      RestartSec = 30;
+    };
+    environment = {
+      HOME = homeDir;
+      # systemd の既定の PATH を置き換え、Conductor が呼ぶものを明示する
+      PATH = lib.mkForce conductorPath;
+      QT_HUB_URL = hubUrl;
+      QT_HUB_TOKEN_FILE = tokenPath;
+      # 自ホストの判定に使う中継名。Hub の executor w1 と合わせる
+      QT_RELAY_HOST = relayHost;
+    };
+  };
+
+  systemd.user.services.quartetto-conductor-takeover = {
+    description = "m1 に届かない間が続いたら Conductor を w1 で引き継ぐ";
+    unitConfig.ConditionUser = username;
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${takeoverScript}";
+    };
+  };
+
+  systemd.user.timers.quartetto-conductor-takeover = {
+    wantedBy = [ "timers.target" ];
+    unitConfig.ConditionUser = username;
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "1min";
+      AccuracySec = "10s";
+    };
+  };
+
+  systemd.tmpfiles.rules = [
+    "d ${artifactsDir} 0755 ${username} users -"
+    "d ${stateDir} 0755 ${username} users -"
+  ];
+
+  # m1 と同じく、RL-07 が書く中継の区画を ssh から読ませる (NixOS の ssh は ssh_config.d を読まない)
+  home-manager.users.${username}.programs.ssh.includes = [ "${homeDir}/.ssh/quartetto/config" ];
+}
