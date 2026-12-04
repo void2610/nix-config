@@ -258,6 +258,13 @@ in
     mode = "0400";
   };
 
+  # 引き継いだ後も Hub と Console のデプロイとスモークを w1 で行えるよう、m1 と同じ鍵を置く
+  sops.secrets.cloudflare_api_token = {
+    owner = username;
+    # Workers と D1 を書き換えられる鍵なので、他ユーザーから読めないようにする
+    mode = "0600";
+  };
+
   systemd.user.services.quartetto-conductor = {
     description = "Quartetto Conductor (m1 の控え)";
     # 既定では起動しない。見張りの timer が引き継ぐときだけ start する
