@@ -44,10 +44,29 @@ let
     }
   );
 
+  # w1 の控えが引き継いだ印を確かめる。0 は印あり、1 は印なしか w1 に届かない。確かめのため宛先と印の場所を環境変数で差し替えられる
+  takeoverCheck = pkgs.writeText "quartetto-conductor-takeover-check.sh" ''
+    dest=''${QT_TAKEOVER_SSH_DEST:-shuya@w1}
+    port=''${QT_TAKEOVER_SSH_PORT:-2222}
+    marker=''${QT_TAKEOVER_MARKER:-.local/state/quartetto/took-over}
+    # w1 が止まっていても m1 が起きられるよう、短く待って対話を出さない。届かない (255) ときは印なしとして扱う
+    /usr/bin/ssh -p "$port" -i ${homeDir}/.ssh/id_github_rsa \
+      -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
+      "$dest" "test -e $marker" </dev/null
+    [ $? -eq 0 ]
+  '';
+
   # ~/Documents に触るのは macOS の /bin/bash にする。書類フォルダの保護は実行ファイルごとに許可を見るため、
   # 同じ形 (/bin/bash で cd してから claude を exec) で動いている claude-local の LaunchAgent に合わせる
   startScript = pkgs.writeText "quartetto-conductor-start.sh" ''
     log() { echo "$(/bin/date '+%Y-%m-%dT%H:%M:%S%z') $*"; }
+
+    # w1 の控えが動いている間に起こすと Conductor が 2 つになるため、印がある間は起こさず KeepAlive で確かめ直させる
+    if /bin/bash ${takeoverCheck}; then
+      log "w1 に引き継ぎの印 (took-over) があるため、Conductor を起こさずに待ちます"
+      /bin/sleep 180
+      exit 0
+    fi
 
     # 再起動の直後は sops-nix がまだトークンを置いていないことがあるため、最大 10 分待つ (FIX-28 と同じ)
     i=0
