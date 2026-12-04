@@ -5,7 +5,7 @@ let
     manifest = lib.importJSON ./claude-code-manifest.zst.json;
   };
 
-  # Windows 側の利用ユーザーのホーム。liminal のトークンと、apply-user.ps1 がスクリプトを写す置き場 (lib.ps1 の Get-WinhostDeployDir) がここの下にある。
+  # Windows 側の利用ユーザーのホーム。apply-user.ps1 がスクリプトを写す置き場 (lib.ps1 の Get-WinhostDeployDir) がここの下にある。
   # w1 の Windows のユーザー名 (izumi) は WSL のユーザー名 (shuya) と違うので、決め打ちで持つ
   winHome = "/mnt/c/Users/izumi";
 
@@ -21,7 +21,7 @@ let
   '';
 
   # cwd から上へ ProjectSettings/ProjectVersion.txt を持つディレクトリ (Unity プロジェクトの根) を探すシェル関数。
-  # unity-open と liminal が、プロジェクトの中のどこで叩かれても同じ根を対象にするために使う
+  # unity-open が、プロジェクトの中のどこで叩かれても同じ根を対象にするために使う
   findUnityProject = ''
     find_unity_project() {
       local d
@@ -78,48 +78,13 @@ let
     "/mnt/c/Program Files/PowerShell/7/pwsh.exe" -NoProfile -ExecutionPolicy Bypass -File "$script" -ProjectPath "$win" | tr -d '\r'
   '';
 
-  # LiminalPalette の CLI (liminal)。Mac と同じく、プロジェクトの PackageCache に同梱される CLI (Tools~/liminal/liminal) をそのまま使う。
-  # 同梱の CLI は Python 3 の標準ライブラリだけで動き、Editor の HTTP API (127.0.0.1) を叩く。mirrored networking で WSL からも届く。
-  # WSL から使うときに合わないところを、この包みで埋める:
-  #   - トークン: Editor は Windows 側の ~/.liminal-palette/token に書くので、LP_TOKEN が無ければそこから読ませる
-  #   - プロジェクトの照合: CLI は cwd を /mnt/c/... のまま Editor の projectPath (C:/...) と比べて食い違うので、
-  #     --project が無ければ LP_PROJECT に Windows 側の形を入れ、cwd のプロジェクトの Editor に当てる
-  #   - ポート: 上の照合を Windows の形で渡すと、CLI はプロジェクトの ProjectSettings/LiminalPalette.json の固定ポートを読めないので、
-  #     --port / --base-url / --mode が無ければその port (Editor 用) を --port で渡す。--mode runtime などを指定したときは CLI の自動探索に任せる
+  # LiminalPalette の Editor を操作する CLI (liminal-cli)。windows/apply-user.ps1 が置く Windows 版 (host.psd1 の Liminal.Dir) を interop で起動する。
+  # Linux 版だと cwd が /mnt/c/... のままで Editor の projectPath (C:\...) と合わず、トークンも Windows 側のホームにあるため
+  # --port や LP_TOKEN を手で渡す必要があった。Windows 版なら cwd・トークン・127.0.0.1 がすべて Windows 側のものになり、何も足さずに届く
   liminal = pkgs.writeShellScriptBin "liminal" ''
-    set -euo pipefail
-    ${toWinPath}
-    ${findUnityProject}
-    root="$(find_unity_project)" || { echo "liminal は Unity プロジェクトの中で叩いてください (同梱の CLI をプロジェクトの PackageCache から探すため)" >&2; exit 1; }
-    cli="$(ls -1d "$root"/Library/PackageCache/com.void2610.liminal-palette@*/Tools~/liminal/liminal 2>/dev/null | head -n1 || true)"
-    if [ -z "$cli" ]; then
-      echo "liminal の CLI が $root/Library/PackageCache に見つかりません。先に unity-open で Editor を開き、パッケージを解決させてください" >&2
-      exit 1
-    fi
-    if [ -z "''${LP_TOKEN:-}" ] && [ -f "${winHome}/.liminal-palette/token" ]; then
-      LP_TOKEN="$(tr -d '\r\n' < "${winHome}/.liminal-palette/token")"
-      export LP_TOKEN
-    fi
-    explicit_project=0; explicit_port=0
-    for a in "$@"; do
-      case "$a" in
-        --project|--project=*) explicit_project=1 ;;
-        --port|--port=*|--base-url|--base-url=*|--mode|--mode=*) explicit_port=1 ;;
-      esac
-    done
-    if [ "$explicit_project" = 0 ] && [ -z "''${LP_PROJECT:-}" ]; then
-      # Editor の /health は projectPath を C:/Users/... (スラッシュ区切り) で返す
-      w="$(to_win_path "$root")"
-      export LP_PROJECT="''${w//\\//}"
-    fi
-    extra=()
-    cfg="$root/ProjectSettings/LiminalPalette.json"
-    if [ "$explicit_port" = 0 ] && [ -f "$cfg" ]; then
-      port="$(${pkgs.python3}/bin/python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get("port"); print(v if isinstance(v,int) else "")' "$cfg" 2>/dev/null || true)"
-      if [ -n "$port" ]; then extra=(--port "$port"); fi
-    fi
-    exec ${pkgs.python3}/bin/python3 "$cli" "''${extra[@]}" "$@"
+    exec /mnt/c/Unity/liminal/liminal.exe "$@"
   '';
+
   # URL を Windows 側の既定ブラウザで開くコマンド。claude / codex のログインなどが BROWSER 経由でブラウザを開く。
   # 以前は wslu の wslview を使っていたが、wslu は開発終了で nixpkgs から消えたため、explorer.exe に渡す最小の代わりを置く。
   # wsl.interop.includePath = false で Windows の PATH は引き継がないので、explorer.exe は絶対パスで呼ぶ

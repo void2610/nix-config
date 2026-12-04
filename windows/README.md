@@ -17,6 +17,7 @@ Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` �
 - Unity プロジェクトは Windows 側の NTFS (`C:\Users\izumi\Documents\GitHub\<repo>`) に置く。WSL 側に置くと Editor のファイル監視が効かない
 - ランナーは Mac (m1) と同じく 4 つ (`w1`、`w1-2`〜`w1-4`)。置き場は `C:\actions-runner`、`C:\actions-runner-2`〜`-4`、作業領域はそれぞれの下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
 - 予定のタスクと WSL の `unity-open` が読むスクリプトは `%USERPROFILE%\.local\share\winhost`。`apply-user.ps1` が clone の `windows/` から写す (`lib.ps1`・`host.psd1`・`dialog-rules.psd1`・`unity-open.ps1`・`tasks\*.ps1`)。clone を直接読ませると、Worker の開始や後片付けが clone の枝を切り替えたときにスクリプトが消え、次のログオンからタスクが動かなくなるため。`windows/` を直したら `apply-user.ps1` を流し直す
+- liminal-cli の Windows 版 (`C:\Unity\liminal\liminal.exe`、host.psd1 の `Liminal`) も uloop と同じく固定パスに置き、WSL から interop で起こす
 - Windows 版の Node (`C:\Unity\node`、host.psd1 の `Node`) は公式の zip を利用ユーザーの権限で置く。uloop V2 のプロジェクト (uLoopMCP 2.x) では、uloop の dispatcher が Windows 側の `npm.cmd` で uloop-cli を起こすため要る
 - ログと状態は `%USERPROFILE%\.local\state\winhost`。AppData に置くと、パッケージ化されたアプリ (Claude デスクトップ) からは書き込みが仮想化され、タスクが書いた実ファイルと別物に見える
 
@@ -62,7 +63,7 @@ powershell.exe -NoProfile -Command '...'   # Windows の PowerShell (pwsh.exe �
 
 - `unity-open` は Editor を `Start-Process` ではなく CreateProcess で起こす (`lib.ps1` の `Start-UnityEditor`)。Unity CLI (MSIX) が `HKCU\...\App Paths\unity.exe` に `Path` を登録しているため、ShellExecute (`Start-Process`) で `Unity.exe` を起こすと、Editor の環境に既存の `Path` とは別に `PATH` (Unity CLI の置き場だけ) が足される。UPM (Node) はそちらを読むので `No 'git' executable was found` になり、git のパッケージが解決できない。常駐タスクの `tasks/unity-editor.ps1` も同じ起こし方にしている
 - `uloop` は `C:\Unity\uloop\uloop.exe` を起こす包み。WSL の interop は WSL の起動時の Windows の環境しか引き継がないので、Node を足した Windows の `Path` を `WSLENV` で渡している
-- `liminal` はプロジェクトの `Library/PackageCache/com.void2610.liminal-palette@*/Tools~/liminal/liminal` (同梱の CLI) を WSL の Python で動かす包み。Windows 側の `~/.liminal-palette/token` を `LP_TOKEN` に、プロジェクトの Windows のパスを `LP_PROJECT` に、`ProjectSettings/LiminalPalette.json` の `port` を `--port` に入れて渡すので、手で渡さなくてよい。CLI はパッケージの解決後に現れるので、先に `unity-open` する
+- `liminal` は `C:\Unity\liminal\liminal.exe` (liminal-cli の Windows 版、host.psd1 の `Liminal`) を起こす包み。Windows 版なので cwd・トークン (`%USERPROFILE%\.liminal-palette\token`)・Editor の projectPath がそのまま合い、`--port` や `LP_TOKEN` を手で渡さなくてよい。パッケージ同梱の Python 版は liminal-palette 0.4.0 で消えている
 - WSL は Windows の PATH を引き継がない (`nixos/modules/base.nix`) ので、`powershell.exe` と `pwsh.exe` だけは名前を変えずに包んでいる
 
 ## ログオン時に起動するタスク

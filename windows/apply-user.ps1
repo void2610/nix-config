@@ -95,6 +95,23 @@ if (-not (Test-Path $uloopExe) -or -not (Test-Path $uloopVer) -or ((Get-Content 
   Write-WinhostLog $log "uloop: installed $($cfg.Uloop.Version) to $uloopExe"
 }
 
+# 4b2. liminal (Windows 版): LiminalPalette の Editor を WSL から操作する CLI。uloop と同じく固定パスに置き、WSL からは interop で起こす。
+# 単体の exe が公開されているので、sha256 で検証してそのまま置く。版の入れ替えを検出できるよう、置いた版を横のファイルに残す
+$liminalExe = Join-Path $cfg.Liminal.Dir 'liminal.exe'
+$liminalVer = Join-Path $cfg.Liminal.Dir 'version.txt'
+if (-not (Test-Path $liminalExe) -or -not (Test-Path $liminalVer) -or ((Get-Content $liminalVer -Raw).Trim() -ne $cfg.Liminal.Version)) {
+  $tmpExe = Join-Path $env:TEMP "liminal-$($cfg.Liminal.Version).exe"
+  $url = "https://github.com/void2610/liminal-cli/releases/download/v$($cfg.Liminal.Version)/liminal-x86_64-pc-windows-msvc.exe"
+  Write-WinhostLog $log "liminal: downloading $url"
+  Invoke-WebRequest -Uri $url -OutFile $tmpExe
+  $hash = (Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
+  if ($hash -ne $cfg.Liminal.Sha256) { throw "liminal: sha256 mismatch ($hash)" }
+  New-Item -ItemType Directory -Force -Path $cfg.Liminal.Dir | Out-Null
+  Move-Item $tmpExe $liminalExe -Force
+  Set-Content -Path $liminalVer -Value $cfg.Liminal.Version -Encoding utf8
+  Write-WinhostLog $log "liminal: installed $($cfg.Liminal.Version) to $liminalExe"
+}
+
 # 4c. Node (Windows 版): uloop V2 のプロジェクトは、Windows 版の dispatcher が Windows 側の npm.cmd で uloop-cli を起こすため Node 22 以上が要る。
 # 管理者の要らない公式の zip を sha256 で検証して固定パスに展開する。版の入れ替えを検出できるよう、置いた版を横のファイルに残す
 $nodeDir = $cfg.Node.Dir

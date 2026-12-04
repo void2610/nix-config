@@ -42,6 +42,18 @@
     Dir = 'C:\Unity\uloop'
   }
 
+  # WSL の Worker が LiminalPalette の Editor を操作する CLI (liminal-cli の Windows 版)。
+  # Windows 版なら cwd が Windows のパスで渡り、トークン (%USERPROFILE%\.liminal-palette\token) と Editor の projectPath がそのまま合うので、
+  # uloop と同じく apply-user.ps1 がユーザー名を含まない固定パスに置き、WSL からは interop で起こす (home-linux/profiles/wsl.nix の liminal)。
+  # パッケージ同梱の Python 版は liminal-palette 0.4.0 で消え、この単体のバイナリに移った
+  Liminal = @{
+    # 公式リリースの最新 (Mac では Editor の Install CLI が最新を入れるので、それにそろえる)
+    Version = '0.2.2'
+    # 公式リリースの liminal-x86_64-pc-windows-msvc.exe の sha256
+    Sha256 = '590cd6c5368badf546733db471bf872784055b895ca755c9800dfef134f0bea8'
+    Dir = 'C:\Unity\liminal'
+  }
+
   # uloop V2 のプロジェクト (uLoopMCP 2.x) は、Windows 版の dispatcher が Windows 側の npm.cmd で uloop-cli を起こすため Node 22 以上が要る。
   # 管理者の要らない公式の zip を、uloop と同じくユーザー名を含まない固定パスに置く (WSL の uloop・unity-open から同じパスで指す)。
   # 利用ユーザーの Path にも足し、Windows 側で開いた Editor やシェルからも見えるようにする
