@@ -95,6 +95,36 @@ if (-not (Test-Path $uloopExe) -or -not (Test-Path $uloopVer) -or ((Get-Content 
   Write-WinhostLog $log "uloop: installed $($cfg.Uloop.Version) to $uloopExe"
 }
 
+# 4c. Node (Windows 版): uloop V2 のプロジェクトは、Windows 版の dispatcher が Windows 側の npm.cmd で uloop-cli を起こすため Node 22 以上が要る。
+# 管理者の要らない公式の zip を sha256 で検証して固定パスに展開する。版の入れ替えを検出できるよう、置いた版を横のファイルに残す
+$nodeDir = $cfg.Node.Dir
+$nodeVer = Join-Path $nodeDir 'version.txt'
+if (-not (Test-Path (Join-Path $nodeDir 'npm.cmd')) -or -not (Test-Path $nodeVer) -or ((Get-Content $nodeVer -Raw).Trim() -ne $cfg.Node.Version)) {
+  $name = "node-v$($cfg.Node.Version)-win-x64"
+  $zip = Join-Path $env:TEMP "$name.zip"
+  $url = "https://nodejs.org/dist/v$($cfg.Node.Version)/$name.zip"
+  Write-WinhostLog $log "node: downloading $url"
+  Invoke-WebRequest -Uri $url -OutFile $zip
+  $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+  if ($hash -ne $cfg.Node.Sha256) { throw "node: sha256 mismatch ($hash)" }
+  # zip は node-v<版>-win-x64\ の下に入っているので、一時の場所に展開してから中身を固定パスへ入れ替える
+  $tmp = Join-Path $env:TEMP "$name-extract"
+  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  Expand-Archive -Path $zip -DestinationPath $tmp -Force
+  Remove-Item $nodeDir -Recurse -Force -ErrorAction SilentlyContinue
+  Move-Item (Join-Path $tmp $name) $nodeDir
+  Remove-Item $tmp, $zip -Recurse -Force -ErrorAction SilentlyContinue
+  Set-Content -Path $nodeVer -Value $cfg.Node.Version -Encoding utf8
+  Write-WinhostLog $log "node: installed $($cfg.Node.Version) to $nodeDir"
+}
+# Windows 側で開くシェルや Editor からも node / npm が見えるよう、利用ユーザーの Path に足す (反映は次のログオンか新しく開いたシェルから)。
+# WSL の interop は WSL の起動時の環境を引き継ぐため、WSL の uloop・unity-open はこれを待たず自分で Path に足す
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (-not (($userPath -split ';') -contains $nodeDir)) {
+  [Environment]::SetEnvironmentVariable('Path', (@($nodeDir) + @($userPath -split ';' | Where-Object { $_ })) -join ';', 'User')
+  Write-WinhostLog $log "node: added $nodeDir to user Path"
+}
+
 # 5. NixOS-WSL: WSL が使える状態なら公式リリースを sha256 で検証して登録する
 $distro = $cfg.Wsl.Distro
 if (-not (Test-WslReady)) {
@@ -155,6 +185,19 @@ if ((Test-WslDistro $distro) -and -not $SkipNixosRebuild) {
   }
 }
 
+# 7a. 予定のタスクと WSL の unity-open が読むスクリプトを、clone の作業ツリーから決まった置き場へ写す。
+# clone を直接読ませると、Worker の開始や後片付けが clone の枝を切り替えたときにスクリプトが消え、次のログオンからタスクが動かなくなる。
+# 写すのは、タスクが dot-source する lib.ps1、値の host.psd1、ダイアログ番人の規則、tasks\ の中身、WSL から呼ぶ unity-open.ps1。
+# 置き場の中は毎回この一覧にそろえ、clone から消えたものは置き場からも消す
+$deploy = Get-WinhostDeployDir
+$deployFiles = @('lib.ps1', 'host.psd1', 'dialog-rules.psd1', 'unity-open.ps1') + @(
+  Get-ChildItem (Join-Path (Get-WinhostDir) 'tasks') -Filter '*.ps1' | ForEach-Object { "tasks\$($_.Name)" }
+)
+New-Item -ItemType Directory -Force -Path (Join-Path $deploy 'tasks') | Out-Null
+foreach ($f in $deployFiles) { Copy-Item (Join-Path (Get-WinhostDir) $f) (Join-Path $deploy $f) -Force }
+Get-ChildItem $deploy -Recurse -File | Where-Object { $deployFiles -notcontains $_.FullName.Substring($deploy.Length + 1) } | Remove-Item -Force
+Write-WinhostLog $log "deploy: copied $($deployFiles.Count) files to $deploy"
+
 # 7. タスクスケジューラ: GUI が要るものはサービス (Session 0) ではなく、ログオン時に利用ユーザーの対話セッションで起動する。
 # conhost --headless でコンソール窓を出さずに動かす。落ちたらタスク側で起こし直す
 $pwsh = (Get-Command pwsh).Source
@@ -170,7 +213,8 @@ $tasks = @(
   @{ Name = 'winhost-actions-runner'; Script = 'actions-runner.ps1'; Delay = 'PT2M' }
 )
 foreach ($t in $tasks) {
-  $scriptPath = Join-Path (Get-WinhostDir) "tasks\$($t.Script)"
+  # clone ではなく 7a で写した置き場のスクリプトを読ませる
+  $scriptPath = Join-Path $deploy "tasks\$($t.Script)"
   $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless `"$pwsh`" -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`""
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
   $trigger.Delay = $t.Delay

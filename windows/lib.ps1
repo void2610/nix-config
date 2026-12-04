@@ -78,3 +78,73 @@ function Get-UnityExe {
   param($Config)
   Join-Path $Config.Unity.EditorRoot "$($Config.Unity.Version)\Editor\Unity.exe"
 }
+
+# 予定のタスクと WSL の命令が読むスクリプトの置き場。apply-user.ps1 が clone の windows/ からここへ写す。
+# clone の作業ツリーを直接読ませると、Worker の開始や後片付けが clone の枝を切り替えたときにスクリプトが消え、次のログオンから動かなくなるため、
+# 枝の状態と切り離した決まった場所に置く。AppData は避ける (Get-WinhostStateDir と同じ理由)
+function Get-WinhostDeployDir { Join-Path $env:USERPROFILE '.local\share\winhost' }
+
+# Unity Editor を ShellExecute を通さずに (CreateProcess で) 起こし、プロセス ID を返す。
+# Start-Process は GUI の exe を ShellExecute で起こし、ShellExecute は HKCU の App Paths\unity.exe (Unity CLI の MSIX が登録する) を
+# ファイル名だけで当てて、その Path の値を既存の Path とは別の "PATH" という名前で足す。Editor とその子の UPM (Node) の環境に
+# Path と PATH が並び、Node は PATH (Unity CLI の置き場だけ) を読むので、git が見つからず git のパッケージが解決できない。
+# また handle を引き継がない (bInheritHandles = false) ので、WSL の interop や conhost の標準出力を Editor が握り続けず、呼んだ側がすぐ戻る
+function Start-UnityEditor {
+  param(
+    [Parameter(Mandatory)][string]$UnityExe,
+    [Parameter(Mandatory)][string]$ProjectPath,
+    # 子の Path の先頭に足すディレクトリ (Windows 版の Node など)。呼んだ側の環境をそのまま引き継いだうえで足す
+    [string[]]$PrependPath = @()
+  )
+  if (-not ('Winhost.NativeProcess' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Winhost {
+  public static class NativeProcess {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+      public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+      public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+      public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessW(string app, System.Text.StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit,
+      uint flags, IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    public static int Start(string app, string cmdLine, string cwd) {
+      var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(si);
+      PROCESS_INFORMATION pi;
+      // CREATE_NEW_PROCESS_GROUP: 呼んだ側の Ctrl+C を Editor に届かせない
+      if (!CreateProcessW(app, new System.Text.StringBuilder(cmdLine), IntPtr.Zero, IntPtr.Zero, false, 0x200, IntPtr.Zero, cwd, ref si, out pi))
+        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+      return pi.dwProcessId;
+    }
+  }
+}
+'@
+  }
+  # 子は呼んだ側の環境を引き継ぐ (lpEnvironment = null) ので、足す Path はこのプロセスの環境に入れてから起こす
+  $saved = $env:Path
+  try {
+    $extra = @($PrependPath | Where-Object { $_ -and (Test-Path $_) -and -not (($env:Path -split ';') -contains $_) })
+    if ($extra.Count -gt 0) { $env:Path = (@($extra) + @($env:Path)) -join ';' }
+    $cmdLine = "`"$UnityExe`" -projectPath `"$ProjectPath`""
+    [Winhost.NativeProcess]::Start($UnityExe, $cmdLine, $ProjectPath)
+  } finally {
+    $env:Path = $saved
+  }
+}
+
+# 対話で開いている (バッチ実行でない) Unity Editor のうち、指定プロジェクトを開いているもの。CI のバッチ実行は数えない
+function Get-UnityEditorProcess {
+  param([string]$ProjectPath)
+  $want = $ProjectPath.TrimEnd('\').ToLower()
+  Get-CimInstance Win32_Process -Filter "Name = 'Unity.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $_.CommandLine -and $_.CommandLine -notmatch '-batchmode' -and
+    (-not $ProjectPath -or $_.CommandLine.ToLower().Contains($want))
+  }
+}

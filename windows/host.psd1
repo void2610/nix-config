@@ -42,6 +42,17 @@
     Dir = 'C:\Unity\uloop'
   }
 
+  # uloop V2 のプロジェクト (uLoopMCP 2.x) は、Windows 版の dispatcher が Windows 側の npm.cmd で uloop-cli を起こすため Node 22 以上が要る。
+  # 管理者の要らない公式の zip を、uloop と同じくユーザー名を含まない固定パスに置く (WSL の uloop・unity-open から同じパスで指す)。
+  # 利用ユーザーの Path にも足し、Windows 側で開いた Editor やシェルからも見えるようにする
+  Node = @{
+    # 22 系の LTS (Jod) の最新
+    Version = '22.23.5'
+    # 公式の SHASUMS256.txt の node-v<版>-win-x64.zip の値
+    Sha256 = '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3'
+    Dir = 'C:\Unity\node'
+  }
+
   Wsl = @{
     Distro = 'NixOS'
     # NixOS-WSL の公式リリース。sha256 は公開されている nixos.wsl.sha256 の値
