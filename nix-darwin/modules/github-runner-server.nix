@@ -75,6 +75,8 @@ let
         "macos"
         "apple-silicon"
         "m1server-pool"
+        # Unity の CI は OS を問わず self-hosted と unity で拾う。w1 が止まっても m1 で回るようにする
+        "unity"
       ];
 
       # checkout 先と workflow の作業領域を runner ごとに固定する。
