@@ -78,6 +78,39 @@ let
     "/run/current-system/sw/bin"
   ];
 
+  # 起動の前に、作業フォルダの quartetto の clone を main の最新へ進める。
+  # 引き継ぎが何日も後になると clone の CLAUDE.md と docs が古いまま Conductor が動くため、marketplace の mod と合わせて新しくする。
+  # 人や Worker の作業を壊さないよう、main にいて変更 (追跡しているファイル) が無いときだけ fast-forward で進める。
+  # 進められないときも Conductor の起動は止めない (古い docs でも、動かないよりよい)。理由は1行だけ journal に残す。
+  # 起動の手順とは別の script にし、ExecStartPre で起こす。Conductor を起動せずにこれだけを走らせて確かめられるようにするため
+  updateRepoScript = pkgs.writeShellScript "quartetto-conductor-update-repo" ''
+    export PATH=${pkgs.git}/bin:${pkgs.coreutils}/bin
+    repo=${repoDir}
+    if [ ! -d "$repo/.git" ]; then
+      echo "clone の更新を飛ばします: $repo に clone がありません"
+      exit 0
+    fi
+    branch=$(git -C "$repo" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "(detached)")
+    if [ "$branch" != main ]; then
+      echo "clone の更新を飛ばします: main ではなく $branch にいます"
+      exit 0
+    fi
+    # 追跡していないファイル (build 物など) は pull を妨げないので数えない
+    if [ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+      echo "clone の更新を飛ばします: 未コミットの変更があります"
+      exit 0
+    fi
+    before=$(git -C "$repo" rev-parse --short HEAD)
+    # GitHub に届かないときに起動を長く止めないよう、時間を区切る
+    if err=$(timeout 120 git -C "$repo" pull --ff-only --quiet 2>&1); then
+      after=$(git -C "$repo" rev-parse --short HEAD)
+      if [ "$before" != "$after" ]; then echo "clone を main の最新へ進めました: $before -> $after"; fi
+    else
+      echo "clone の更新に失敗しました ($before のまま起動します): $(echo "$err" | tail -n 1)"
+    fi
+    exit 0
+  '';
+
   startScript = pkgs.writeShellScript "quartetto-conductor-start" ''
     export PATH=${conductorPath}
     dry=''${QT_CONDUCTOR_DRY_RUN:-}
@@ -274,6 +307,8 @@ in
       StartLimitIntervalSec = 0;
     };
     serviceConfig = {
+      # 起動の前に clone を進める (上の updateRepoScript を参照)。先頭の - で、万一失敗しても起動を止めない
+      ExecStartPre = "-${updateRepoScript}";
       ExecStart = "${startScript}";
       Restart = "always";
       RestartSec = 30;
