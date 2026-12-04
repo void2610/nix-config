@@ -4,6 +4,7 @@
   config,
   lib,
   pkgs,
+  quartettoQtRelay,
   ...
 }:
 let
@@ -50,10 +51,17 @@ let
   );
 
   # Console の画像の縮小に Pillow が要る
+  # qt-muse が Playwright で開くブラウザ。NixOS には Playwright が探す /opt/google/chrome が無いため場所を渡す
+  museChrome = "${pkgs.google-chrome}/bin/google-chrome-stable";
+
   pythonWithPillow = pkgs.python3.withPackages (ps: [ ps.pillow ]);
 
   conductorPath = builtins.concatStringsSep ":" [
     # G-11 の pnpm verify を Node.js 24 (LG-04) で動かす
+    # m5 への ssh の ProxyCommand (RL-07)
+    "${quartettoQtRelay}/bin"
+    # qt-muse (Muse への指示)
+    "${homeDir}/.local/bin"
     "${pkgs.nodejs_24}/bin"
     "${pythonWithPillow}/bin"
     "${pkgs.pnpm}/bin"
@@ -271,6 +279,7 @@ in
       QT_HUB_TOKEN_FILE = tokenPath;
       # 自ホストの判定に使う中継名。Hub の executor w1 と合わせる
       QT_RELAY_HOST = relayHost;
+      QT_MUSE_CHROME = museChrome;
     };
   };
 
@@ -299,5 +308,12 @@ in
   ];
 
   # m1 と同じく、RL-07 が書く中継の区画を ssh から読ませる (NixOS の ssh は ssh_config.d を読まない)
-  home-manager.users.${username}.programs.ssh.includes = [ "${homeDir}/.ssh/quartetto/config" ];
+  home-manager.users.${username} =
+    { config, ... }:
+    {
+      programs.ssh.includes = [ "${homeDir}/.ssh/quartetto/config" ];
+      # qt-muse は clone の build 物を直接指し、pull と build だけで新しい版に替わるようにする
+      home.file.".local/bin/qt-muse".source =
+        config.lib.file.mkOutOfStoreSymlink "${repoDir}/tools/qt-muse/dist/cli.js";
+    };
 }

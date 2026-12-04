@@ -24,6 +24,10 @@ in
     };
   };
 
+  # host key が無いと git+ssh の flake 入力 (quartetto) を取れないため、GitHub が公開する鍵を固定する
+  programs.ssh.knownHosts."github.com".publicKey =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
   # sops-nix は配置先の親ディレクトリを root 所有で作るため、先に ~/.ssh を利用ユーザー所有で作っておく。
   # root 所有のままだと Home Manager が ~/.ssh/config を書けず、ssh も権限エラーで設定を拒否する
   system.activationScripts.sshDirForSecrets = {

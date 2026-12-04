@@ -114,6 +114,7 @@
           home-manager
           sops-nix
           nix-openclaw
+          quartetto
           commonNixpkgsConfig
           commonOverlays
           ;

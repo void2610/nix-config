@@ -4,6 +4,7 @@
   home-manager,
   sops-nix,
   nix-openclaw,
+  quartetto,
   commonNixpkgsConfig,
   commonOverlays,
 }:
@@ -51,6 +52,8 @@ let
     nixpkgs.lib.nixosSystem {
       specialArgs = {
         profile = cfg.profile;
+        # 控えの Conductor が m5 への ssh の ProxyCommand に使う (RL-07)
+        quartettoQtRelay = quartetto.packages.${cfg.system}.qt-relay;
       };
       modules = [
         # flake 共通の nixpkgs 設定 (allowUnfree など) を NixOS 側でもそのまま使う。
