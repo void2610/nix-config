@@ -34,6 +34,8 @@ pwsh -File windows\apply-user.ps1
 pwsh -File windows\register-runner.ps1
 ```
 
+OpenSSH Server の機能は、保留中の更新と重なると `Staged` で止まり、再起動するまで `sshd` のサービスが作られない (w1 の初回で実際に起きた)。そのとき `apply-openssh.ps1` は再起動待ちの印を残して 3010 で終わるので、再起動してからもう一度流す (UAC の「はい」がもう 1 回要る)。
+
 `apply-user.ps1` は最後に、まだ揃っていないもの (再起動待ち・人の操作待ち) を `PENDING:` として出す。
 
 WSL の機能の有効化と Windows Update の累積更新が重なると、記録上は「有効」なのに本体 (`vmcompute` サービス) が入らず、`wsl --status` が「仮想化が有効になっていない」と言い続けることがある (w1 で実際に起きた)。その場合は次を流す。機能を無効 → 再起動 → SYSTEM のタスクで有効 → 再起動、と自動で進む。
