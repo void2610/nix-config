@@ -67,4 +67,7 @@ in
     tree-sitter
     yarn
   ];
+
+  # quartetto の Worker は PATH に ~/.local/node24/bin を足して Node 24 を探すため、PATH の nodejs_22 とは別にこの場所へ置く
+  home.file.".local/node24".source = pkgs.nodejs_24;
 }
