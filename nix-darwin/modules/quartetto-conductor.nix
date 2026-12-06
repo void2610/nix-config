@@ -105,7 +105,10 @@ let
     fi
 
     # marketplace の取得は GitHub への接続が要るため、quartetto-worker の導入 (quartetto-relay.nix) と同じく失敗したら間を置いてやり直す
-    claude=/opt/homebrew/bin/claude
+    # 書類フォルダの許可を版ごとに聞き直されないよう、claude-code-fixed-path.nix が置く版を含まない決まったパスから動かす
+    claude=${homeDir}/.local/libexec/claude-code/claude
+    # 写しがまだ無い初回の起動でも止まらないよう、Homebrew の claude で動かす
+    [ -x "$claude" ] || claude=/opt/homebrew/bin/claude
     plugin=quartetto-conductor@quartetto
     installed() {
       "$claude" plugin list --json 2>/dev/null |
@@ -239,8 +242,7 @@ in
     };
   };
 
-  # Homebrew が claude を入れ替えると、動いている Conductor は書類フォルダを読めなくなる (macOS の許可が古い本体に付くため)。
-  # 本体の差し替えを見張り、新しい本体で起動し直させる
+  # 決まったパスの claude が新しい版に差し替わったら、新しい本体で起動し直させる
   launchd.user.agents.quartetto-conductor-claude-watch = {
     serviceConfig = {
       ProgramArguments = [
@@ -249,10 +251,8 @@ in
         # 入れ替えの途中で起こさないよう、差し替えが終わるまで待ってから起動し直す
         "/bin/sleep 20; /bin/launchctl kickstart -k gui/$(/usr/bin/id -u)/org.nixos.quartetto-conductor"
       ];
-      WatchPaths = [
-        "/opt/homebrew/bin/claude"
-        "/opt/homebrew/Caskroom/claude-code@latest"
-      ];
+      # Homebrew の側を見ると、写しの読み取り (cp -c 等) でも反応して起動し直しが重なるため、写した先だけを見る
+      WatchPaths = [ "${homeDir}/.local/libexec/claude-code/claude" ];
       RunAtLoad = false;
       LimitLoadToSessionType = "Aqua";
       StandardOutPath = logPath;
