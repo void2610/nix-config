@@ -20,6 +20,8 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m5"; }
+        # 書類フォルダの許可が claude の版ごとに聞き直されないよう、版を含まない決まったパスに claude を置く
+        ../modules/claude-code-fixed-path.nix
         # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
         ../modules/human-ssh-client.nix
         # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
@@ -58,6 +60,8 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m1
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m1"; }
+        # 書類フォルダの許可が claude の版ごとに聞き直されないよう、版を含まない決まったパスに claude を置く
+        ../modules/claude-code-fixed-path.nix
         # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
         ../modules/human-ssh-client.nix
         # m5 など別の Mac から m1 に鍵で入れるよう、w1 と同じ公開鍵を sshd に登録する (server 専用)
