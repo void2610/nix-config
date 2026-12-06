@@ -20,6 +20,8 @@ let
   bridgePointer = "${homeDir}/.claude/projects/${builtins.replaceStrings [ "/" ] [ "-" ] repoDir}/bridge-pointer.json";
   # つなぎ直しを試したセッションと、続けて失敗した回数と、試した時刻
   resumeState = "${homeDir}/.local/share/quartetto/conductor-resume";
+  # 見張りが前回までの止まりの回数・起動し直した時刻・出した知らせを持つ場所
+  watchState = "${homeDir}/.local/state/quartetto/conductor-watch";
 
   # 信頼ダイアログが書く値そのもの。無いと remote-control のセッションが信頼の確認で止まる
   trustDefaults = builtins.toJSON {
@@ -56,40 +58,104 @@ let
     [ $? -eq 0 ]
   '';
 
-  # 起動し直した後に本体が立たない原因を、remote-control の外から見つけて Console へ知らせる。
+  # Conductor が動いているかを 1 分おきに外から確かめ、止まっていれば原因を Console に知らせ、直せるものは起動し直して直す。
   # TCC の確認は起動し直しても消えず確認が増えるだけなので、知らせるだけで Conductor には触らない
   watchScript = pkgs.writeText "quartetto-conductor-watch.sh" ''
-    pid=$1
-    # 確かめのため、待つ時間・Hub・TCC のログの出どころを環境変数で差し替えられる
-    first_wait=''${QT_WATCH_FIRST_WAIT:-180}
-    max_wait=''${QT_WATCH_MAX_WAIT:-1800}
-    poll=''${QT_WATCH_POLL:-15}
-    hub=''${QT_WATCH_HUB_URL:-''${QT_HUB_URL:-}}
-    token_file=''${QT_WATCH_TOKEN_FILE:-''${QT_HUB_TOKEN_FILE:-}}
-    host=''${QT_WATCH_HOST:-${relay.host}}
-    since=''${QT_WATCH_SINCE:-$(/bin/date '+%Y-%m-%d %H:%M:%S')}
+    # 確かめのため、時刻・しきい値・Hub・launchctl・ps・TCC のログの出どころを環境変数で差し替えられる
+    now=''${QT_CW_NOW:-$(/bin/date +%s)}
+    state_file=''${QT_CW_STATE:-${watchState}}
+    hub=''${QT_CW_HUB_URL:-''${QT_HUB_URL:-}}
+    token_file=''${QT_CW_TOKEN_FILE:-''${QT_HUB_TOKEN_FILE:-}}
+    host=''${QT_CW_HOST:-${relay.host}}
+    launchctl=''${QT_CW_LAUNCHCTL:-/bin/launchctl}
+    ps=''${QT_CW_PS:-/bin/ps}
+    takeover=''${QT_CW_TAKEOVER:-/bin/bash ${takeoverCheck}}
+    # 1・2 回だけの止まりは一時的なもの (ターンの切れ目・Hub の揺れ) として動かない
+    strikes_needed=''${QT_CW_STRIKES:-3}
+    grace=''${QT_CW_GRACE:-300}
+    # Console が「止まっている」を出すのと同じしきい値 (CN-15)
+    stale=''${QT_CW_STALE:-300}
+    reply_wait=''${QT_CW_REPLY_WAIT:-600}
+    pending_wait=''${QT_CW_PENDING_WAIT:-300}
+    kick_interval=''${QT_CW_KICK_INTERVAL:-1800}
+    kick_wait=''${QT_CW_KICK_WAIT:-600}
+    ok_log_interval=''${QT_CW_OK_LOG_INTERVAL:-3600}
+    uid=$(/usr/bin/id -u)
+    service=gui/$uid/org.nixos.quartetto-conductor
 
-    log() { echo "$(/bin/date '+%Y-%m-%dT%H:%M:%S%z') [watch $pid] $*"; }
+    log() { echo "$(/bin/date -r "$now" '+%Y-%m-%dT%H:%M:%S%z') [watch] $*"; }
+    hhmm() { /bin/date -r "$1" '+%H:%M'; }
+
+    # 前回までの様子。自分で書いた key=value だけを読む
+    status="" strikes=0 since=0 boot_at=0 last_pid="" last_kick=0 episode_kicked=0 kick_failed=0 notified="" last_ok_log=0 was_applying="" takeover_at=0
+    # shellcheck disable=SC1090
+    [ -f "$state_file" ] && . "$state_file"
+    save() {
+      /bin/mkdir -p "$(/usr/bin/dirname "$state_file")"
+      cat > "$state_file.tmp" <<STATE
+    status=$status
+    strikes=$strikes
+    since=$since
+    boot_at=$boot_at
+    last_pid=$cur_pid
+    last_kick=$last_kick
+    episode_kicked=$episode_kicked
+    kick_failed=$kick_failed
+    notified="$notified"
+    last_ok_log=$last_ok_log
+    was_applying=$applying
+    takeover_at=$takeover_at
+    STATE
+      /bin/mv "$state_file.tmp" "$state_file"
+    }
+
+    # Hub に届かなくても、ログには必ず残す。トークンは引数に出さず curl の設定として標準入力から渡す
+    hub_curl() {
+      [ -n "$hub" ] && [ -s "$token_file" ] || return 1
+      token=$(/usr/bin/tr -d '[:space:]' < "$token_file")
+      # 届かない間のエラーを毎分ログに書かないよう、curl のエラー出力は捨てて呼び出し側で記録する
+      printf 'header = "Authorization: Bearer %s"\n' "$token" |
+        ${pkgs.curl}/bin/curl -s -f -m 15 -K - "$@"
+    }
+    notify() {
+      log "知らせ: $1"
+      body=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
+      hub_curl -o /dev/null -H 'Content-Type: application/json' --data-binary "$body" "$hub/v1/console/replies" ||
+        log "Hub に届かず、ログにだけ残しました"
+    }
+
+    pid_of() { "$launchctl" print "$1" 2>/dev/null | /usr/bin/awk '$1 == "pid" && $2 == "=" { print $3; exit }'; }
 
     # 会話を動かす本体は remote-control の子として --sdk-url 付きで立つ
-    body_up() {
-      /bin/ps -axo ppid=,command= | /usr/bin/awk -v p="$pid" '$1 == p && /--sdk-url/ { found = 1 } END { exit !found }'
+    body_pid() {
+      "$ps" -axo pid=,ppid=,command= | /usr/bin/awk -v p="$1" '$2 == p && /--sdk-url/ { print $1; exit }'
+    }
+
+    # ps の etime ([[dd-]hh:]mm:ss) を秒にする
+    pid_age() {
+      "$ps" -p "$1" -o etime= 2>/dev/null | /usr/bin/awk '{
+        d = 0; t = $1
+        if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] }
+        n = split(t, b, ":"); s = 0
+        for (i = 1; i <= n; i++) s = s * 60 + b[i]
+        print d * 86400 + s }'
     }
 
     tcc_lines() {
-      if [ -n "''${QT_WATCH_TCC_FIXTURE:-}" ]; then
-        /bin/cat "$QT_WATCH_TCC_FIXTURE"
+      if [ -n "''${QT_CW_TCC_FIXTURE:-}" ]; then
+        /bin/cat "$QT_CW_TCC_FIXTURE"
       else
-        /usr/bin/log show --start "$since" --style compact \
+        /usr/bin/log show --start "$(/bin/date -r "$1" '+%Y-%m-%d %H:%M:%S')" --style compact \
           --predicate 'subsystem == "com.apple.TCC" AND (eventMessage CONTAINS "AUTHREQ_PROMPTING" OR eventMessage CONTAINS "AUTHREQ_RESULT")' 2>/dev/null
       fi
     }
 
-    # 同じ msgID の AUTHREQ_RESULT がまだ無い、この pid への確認の service を出す。確認は答えるまで RESULT が出ない
+    # 同じ msgID の AUTHREQ_RESULT がまだ無い、Conductor の pid への確認の service を出す。確認は答えるまで RESULT が出ない
     tcc_pending() {
-      tcc_lines | /usr/bin/awk -v p="pid=$pid," '
+      tcc_lines "$2" | /usr/bin/awk -v pids="$1" '
+        BEGIN { n = split(pids, a, " "); for (i = 1; i <= n; i++) want["pid=" a[i] ","] = 1 }
         match($0, /msgID=[^,]*,/) { id = substr($0, RSTART, RLENGTH) }
-        /AUTHREQ_PROMPTING/ && index($0, p) && match($0, /service=[^,]*/) { pending[id] = substr($0, RSTART + 8, RLENGTH - 8) }
+        /AUTHREQ_PROMPTING/ && match($0, /pid=[0-9]+,/) && (substr($0, RSTART, RLENGTH) in want) && match($0, /service=[^,]*/) { pending[id] = substr($0, RSTART + 8, RLENGTH - 8) }
         /AUTHREQ_RESULT/ { delete pending[id] }
         END { for (k in pending) print pending[k] }' | /usr/bin/head -n 1
     }
@@ -103,52 +169,136 @@ let
       esac
     }
 
-    # Hub に届かなくても、ログには必ず残す。トークンは引数に出さず curl の設定として標準入力から渡す
-    notify() {
-      log "知らせ: $1"
-      [ -n "$hub" ] && [ -s "$token_file" ] || { log "Hub の接続先かトークンが無いため、ログにだけ残します"; return; }
-      token=$(/usr/bin/tr -d '[:space:]' < "$token_file")
-      body=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
-      if ! printf 'header = "Authorization: Bearer %s"\n' "$token" |
-        ${pkgs.curl}/bin/curl -sS -f -o /dev/null -m 15 -K - -H 'Content-Type: application/json' \
-          --data-binary "$body" "$hub/v1/console/replies"; then
-        log "Hub に届かず、ログにだけ残しました"
+    # Hub の時刻 (小数秒つきの ISO 8601) を秒にする
+    jq_epoch='def ep: if . == null then 0 else (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) end;'
+
+    cur_pid=$(pid_of "$service")
+    body=""
+    [ -n "$cur_pid" ] && body=$(body_pid "$cur_pid")
+
+    # 当てている間は Conductor が下ろされ起動し直されるため、当て終わりを起動とみなして待つ
+    applying=""
+    [ -n "$(pid_of "gui/$uid/com.void2610.qt-apply-nix")" ] && applying=1
+    if [ -n "$applying" ] && [ -z "$was_applying" ]; then log "見張り: nix-config を当てている間は動きません"; fi
+    # 正常だった Conductor の pid が変わったら起動とみなす。止まったまま落ち続ける間は起動に数えず、知らせを遅らせない
+    if [ -n "$applying" ] || [ "$boot_at" = 0 ] || { [ -n "$cur_pid" ] && [ "$cur_pid" != "$last_pid" ] && [ "$status" = ok ]; }; then
+      boot_at=$now
+    fi
+
+    # 知らせの「HH:MM から止まっていた」には、見えたことのうち最も早い時刻を使う
+    reasons="" evidence_at=$now
+    add_reason() {
+      reasons="''${reasons:+$reasons、}$1"
+      [ -n "''${2:-}" ] && [ "$2" -lt "$evidence_at" ] && evidence_at=$2
+      :
+    }
+    [ -z "$body" ] && add_reason "本体 (--sdk-url の claude) が居ない"
+
+    hub_ok="" limit_until=0
+    if conv=$(hub_curl "$hub/v1/console/conversation") && pend=$(hub_curl "$hub/v1/console/messages?pending=1"); then
+      hub_ok=1
+      read -r hb limit_until last_msg <<EOF2
+    $(printf '%s' "$conv" | ${pkgs.jq}/bin/jq -r "$jq_epoch"' [
+        (.conductor.heartbeat_at | ep),
+        (.conductor.usage_limit_until | ep),
+        (if (.items | length) > 0 and .items[-1].kind == "message" then (.items[-1].created_at | ep) else 0 end)
+      ] | @tsv')
+    EOF2
+      read -r pend_n pend_oldest <<EOF2
+    $(printf '%s' "$pend" | ${pkgs.jq}/bin/jq -r "$jq_epoch"' [(.items | length), ([.items[].created_at | ep] | min // 0)] | @tsv')
+    EOF2
+      [ "''${hb:-0}" -gt 0 ] && [ $((now - hb)) -gt "$stale" ] && add_reason "heartbeat が $(hhmm "$hb") から更新されていない" "$hb"
+      [ "''${last_msg:-0}" -gt 0 ] && [ $((now - last_msg)) -gt "$reply_wait" ] && add_reason "$(hhmm "$last_msg") の人間の発言に返事が無い" "$last_msg"
+      [ "''${pend_n:-0}" -gt 0 ] && [ $((now - pend_oldest)) -gt "$pending_wait" ] && add_reason "伝言 $pend_n 件が $(hhmm "$pend_oldest") から Conductor に渡っていない" "$pend_oldest"
+    fi
+
+    # 様子を1つに決める。本体が居ない判定は Hub に届かなくても使う
+    tcc_service=""
+    if [ -z "$reasons" ]; then
+      if [ -n "$hub_ok" ]; then kind=ok; else kind=hub_down; fi
+    elif [ "''${limit_until:-0}" -gt "$now" ]; then
+      kind=limit
+    else
+      if [ -n "$cur_pid" ]; then
+        age=$(pid_age "$cur_pid")
+        tcc_service=$(tcc_pending "$cur_pid $body" $((now - ''${age:-3600})))
       fi
+      if [ -n "$tcc_service" ]; then kind=tcc; else kind=stuck; fi
+    fi
+    # Hub に届かないとき、Hub の値に頼る判定では動かない
+    if [ -z "$hub_ok" ] && [ "$kind" != ok ] && [ -n "$body" ]; then kind=hub_down; fi
+
+    # 引き継ぎの間の止まりは、引き継ぎに入ったときの 1 回だけ記録する
+    if [ "$kind" != "$status" ] && ! { [ "$status" = takeover ] && [ "$kind" = stuck ]; }; then
+      case $kind in
+        ok) log "見張り: 正常" ;;
+        hub_down) log "見張り: Hub ($hub) に届かないため、Hub の値では判定しません" ;;
+        limit) log "見張り: 使用量の上限で止まっています ($(hhmm "$limit_until") まで)。何もしません" ;;
+        *) log "見張り: 止まりの疑い ($reasons)" ;;
+      esac
+      [ "$kind" = ok ] && last_ok_log=$now
+    elif [ "$kind" = ok ] && [ $((now - last_ok_log)) -ge "$ok_log_interval" ]; then
+      log "見張り: 正常"
+      last_ok_log=$now
+    fi
+
+    case $kind in
+      stuck | tcc)
+        [ "$strikes" = 0 ] && since=$evidence_at
+        strikes=$((strikes + 1)) ;;
+      *) strikes=0 since=0 ;;
+    esac
+
+    if [ "$kind" = ok ] && [ -n "$notified" ]; then
+      notify "Conductor が戻りました"
+      notified="" episode_kicked=0 kick_failed=0
+    fi
+
+    # w1 への ssh を毎分打たないよう、引き継ぎの印は 5 分おきにだけ確かめ直す
+    in_takeover() {
+      [ "$status" = takeover ] && [ $((now - takeover_at)) -lt 300 ] && return 0
+      $takeover </dev/null && takeover_at=$now
     }
 
-    started=$(/bin/date +%s)
-    sent=""
-    while :; do
-      # remote-control が終わったら、次の起動の見張りに任せる
-      /bin/kill -0 "$pid" 2>/dev/null || { log "remote-control が終わったため見張りを終えます"; exit 0; }
-      elapsed=$(($(/bin/date +%s) - started))
-      if body_up; then
-        if [ -n "$sent" ]; then
-          notify "$host の Conductor が立ち上がりました"
-        else
-          log "本体が立ち上がっています"
-        fi
-        exit 0
+    act=""
+    if [ "$strikes" -ge "$strikes_needed" ]; then
+      if [ -n "$applying" ]; then
+        :
+      elif [ $((now - boot_at)) -lt "$grace" ]; then
+        :
+      else
+        act=1
       fi
-      if [ "$elapsed" -ge "$max_wait" ]; then
-        log "''${max_wait} 秒たっても本体が立たないまま、見張りを終えます"
-        exit 0
+    fi
+
+    if [ -n "$act" ] && [ "$kind" = tcc ]; then
+      case " $notified " in *" tcc "*) ;; *)
+        notify "$host の画面に claude の$(service_label "$tcc_service")の許可の確認が出ていて Conductor が止まっています。画面で「許可」を押してください"
+        notified="$notified tcc" ;;
+      esac
+    elif [ -n "$act" ] && [ "$kind" = stuck ]; then
+      if [ "$kick_failed" = 1 ]; then
+        :
+      elif [ "$episode_kicked" = 1 ] && [ $((now - last_kick)) -lt "$kick_wait" ]; then
+        :
+      elif [ "$episode_kicked" = 1 ] || [ $((now - last_kick)) -lt "$kick_interval" ]; then
+        # 起動し直しは 30 分に 1 回まで。戻らないものを起動し直し続けず、人間に任せる
+        notify "起動し直しても戻りません (見えたこと: $reasons)。ログ: ${logPath}"
+        notified="$notified failed" kick_failed=1
+      elif [ -z "$body" ] && in_takeover; then
+        # w1 の控えが引き継いでいる間は起動スクリプトが本体を立てずに待つのが正しい
+        [ "$status" = takeover ] || log "見張り: w1 に引き継ぎの印があるため、起動し直しません"
+        kind=takeover
+      else
+        log "見張り: $service を起動し直します"
+        "$launchctl" kickstart -k "$service" || log "起動し直しに失敗しました"
+        notify "Conductor が $(hhmm "$since") から止まっていたので起動し直しました (見えたこと: $reasons)"
+        notified="$notified kick" episode_kicked=1 last_kick=$now boot_at=$now strikes=0
       fi
-      if [ "$elapsed" -ge "$first_wait" ]; then
-        service=$(tcc_pending)
-        # 立ち上がらない知らせの後に確認が出ることもあるため、確認の知らせはそれとは別に 1 回だけ出す
-        if [ -n "$service" ]; then
-          case $sent in *tcc*) ;; *)
-            notify "$host の画面に claude の$(service_label "$service")の許可の確認が出ていて Conductor が止まっています。画面で「許可」を押してください"
-            sent="$sent tcc" ;;
-          esac
-        elif [ -z "$sent" ]; then
-          notify "$host の Conductor が起動から $((first_wait / 60)) 分たっても立ち上がりません。ログ: ${logPath}"
-          sent="stuck"
-        fi
-      fi
-      /bin/sleep "$poll"
-    done
+    fi
+
+    status=$kind
+    save
   '';
 
   # ~/Documents に触るのは macOS の /bin/bash にする。書類フォルダの保護は実行ファイルごとに許可を見るため、
@@ -270,9 +420,6 @@ let
       fi
     fi
 
-    # exec の後も pid は変わらないため、自分の pid を remote-control の pid として見張りに渡す
-    /bin/bash ${watchScript} "$$" </dev/null &
-
     # bash 自身は書類フォルダの中身を読めない (LaunchAgent で ls が Operation not permitted) ため、cd は claude に置き換わる直前に行う
     cd ${repoDir} || exit 1
     if [ -n "$sid" ]; then
@@ -353,6 +500,33 @@ in
       WatchPaths = [ "${homeDir}/.local/libexec/claude-code/claude" ];
       RunAtLoad = false;
       LimitLoadToSessionType = "Aqua";
+      StandardOutPath = logPath;
+      StandardErrorPath = logPath;
+    };
+  };
+
+  # 起動の直後だけでなく常に Conductor が動いているかを見るため、Conductor が落ちていても走る独立した仕事にする
+  launchd.user.agents.quartetto-conductor-watch = {
+    serviceConfig = {
+      # log show と launchctl だけを使い書類フォルダに触らないため、macOS の bash でなくてもよいが他と揃える
+      ProgramArguments = [
+        "/bin/bash"
+        "${watchScript}"
+      ];
+      # 1 分おきに 1 回走って終わる。様子はファイルに持ち越す
+      StartInterval = 60;
+      RunAtLoad = true;
+      # Conductor と同じ gui ドメインの launchctl kickstart を使うため、ログイン済みの画面でだけ動かす
+      LimitLoadToSessionType = "Aqua";
+      # 人間と対話しない見張りなので、バックグラウンド扱いの資源制限でよい
+      ProcessType = "Background";
+      EnvironmentVariables = {
+        # Conductor と同じ Hub に、中継エージェントと同じ自ホストのトークンで知らせる
+        HOME = homeDir;
+        QT_HUB_URL = relay.hubUrl;
+        QT_HUB_TOKEN_FILE = tokenPath;
+      };
+      # 状態が変わったときと 1 時間に 1 回の正常だけを、Conductor のログに混ぜて時系列で追えるようにする
       StandardOutPath = logPath;
       StandardErrorPath = logPath;
     };
