@@ -23,8 +23,8 @@ let
     fi
     /bin/mkdir -p ${fixedDir}
     tmp="${fixedClaude}.tmp.$$"
-    # APFS の複製で写し、398MB 級の本体でも容量を食わないようにする
-    /bin/cp -c "$src" "$tmp" 2>/dev/null || /bin/cp "$src" "$tmp" || { /bin/rm -f "$tmp"; log "$src を写せませんでした"; exit 1; }
+    # cp -c (APFS の複製) は元のファイルに WatchPaths の反応を起こし、Conductor の見張りが起動し直してしまうため普通に写す
+    /bin/cp "$src" "$tmp" || { /bin/rm -f "$tmp"; log "$src を写せませんでした"; exit 1; }
     # 書きかけや壊れた本体を決まったパスに置かないよう、署名が通るものだけを差し替える
     if ! /usr/bin/codesign --verify --strict "$tmp" 2>/dev/null; then
       /bin/rm -f "$tmp"
