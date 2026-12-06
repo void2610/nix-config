@@ -56,6 +56,101 @@ let
     [ $? -eq 0 ]
   '';
 
+  # 起動し直した後に本体が立たない原因を、remote-control の外から見つけて Console へ知らせる。
+  # TCC の確認は起動し直しても消えず確認が増えるだけなので、知らせるだけで Conductor には触らない
+  watchScript = pkgs.writeText "quartetto-conductor-watch.sh" ''
+    pid=$1
+    # 確かめのため、待つ時間・Hub・TCC のログの出どころを環境変数で差し替えられる
+    first_wait=''${QT_WATCH_FIRST_WAIT:-180}
+    max_wait=''${QT_WATCH_MAX_WAIT:-1800}
+    poll=''${QT_WATCH_POLL:-15}
+    hub=''${QT_WATCH_HUB_URL:-''${QT_HUB_URL:-}}
+    token_file=''${QT_WATCH_TOKEN_FILE:-''${QT_HUB_TOKEN_FILE:-}}
+    host=''${QT_WATCH_HOST:-${relay.host}}
+    since=''${QT_WATCH_SINCE:-$(/bin/date '+%Y-%m-%d %H:%M:%S')}
+
+    log() { echo "$(/bin/date '+%Y-%m-%dT%H:%M:%S%z') [watch $pid] $*"; }
+
+    # 会話を動かす本体は remote-control の子として --sdk-url 付きで立つ
+    body_up() {
+      /bin/ps -axo ppid=,command= | /usr/bin/awk -v p="$pid" '$1 == p && /--sdk-url/ { found = 1 } END { exit !found }'
+    }
+
+    tcc_lines() {
+      if [ -n "''${QT_WATCH_TCC_FIXTURE:-}" ]; then
+        /bin/cat "$QT_WATCH_TCC_FIXTURE"
+      else
+        /usr/bin/log show --start "$since" --style compact \
+          --predicate 'subsystem == "com.apple.TCC" AND (eventMessage CONTAINS "AUTHREQ_PROMPTING" OR eventMessage CONTAINS "AUTHREQ_RESULT")' 2>/dev/null
+      fi
+    }
+
+    # 同じ msgID の AUTHREQ_RESULT がまだ無い、この pid への確認の service を出す。確認は答えるまで RESULT が出ない
+    tcc_pending() {
+      tcc_lines | /usr/bin/awk -v p="pid=$pid," '
+        match($0, /msgID=[^,]*,/) { id = substr($0, RSTART, RLENGTH) }
+        /AUTHREQ_PROMPTING/ && index($0, p) && match($0, /service=[^,]*/) { pending[id] = substr($0, RSTART + 8, RLENGTH - 8) }
+        /AUTHREQ_RESULT/ { delete pending[id] }
+        END { for (k in pending) print pending[k] }' | /usr/bin/head -n 1
+    }
+
+    service_label() {
+      case $1 in
+        kTCCServiceSystemPolicyDocumentsFolder) echo "書類フォルダ" ;;
+        kTCCServiceSystemPolicyDesktopFolder) echo "デスクトップフォルダ" ;;
+        kTCCServiceSystemPolicyDownloadsFolder) echo "ダウンロードフォルダ" ;;
+        *) echo "$1" ;;
+      esac
+    }
+
+    # Hub に届かなくても、ログには必ず残す。トークンは引数に出さず curl の設定として標準入力から渡す
+    notify() {
+      log "知らせ: $1"
+      [ -n "$hub" ] && [ -s "$token_file" ] || { log "Hub の接続先かトークンが無いため、ログにだけ残します"; return; }
+      token=$(/usr/bin/tr -d '[:space:]' < "$token_file")
+      body=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
+      if ! printf 'header = "Authorization: Bearer %s"\n' "$token" |
+        ${pkgs.curl}/bin/curl -sS -f -o /dev/null -m 15 -K - -H 'Content-Type: application/json' \
+          --data-binary "$body" "$hub/v1/console/replies"; then
+        log "Hub に届かず、ログにだけ残しました"
+      fi
+    }
+
+    started=$(/bin/date +%s)
+    sent=""
+    while :; do
+      # remote-control が終わったら、次の起動の見張りに任せる
+      /bin/kill -0 "$pid" 2>/dev/null || { log "remote-control が終わったため見張りを終えます"; exit 0; }
+      elapsed=$(($(/bin/date +%s) - started))
+      if body_up; then
+        if [ -n "$sent" ]; then
+          notify "$host の Conductor が立ち上がりました"
+        else
+          log "本体が立ち上がっています"
+        fi
+        exit 0
+      fi
+      if [ "$elapsed" -ge "$max_wait" ]; then
+        log "''${max_wait} 秒たっても本体が立たないまま、見張りを終えます"
+        exit 0
+      fi
+      if [ "$elapsed" -ge "$first_wait" ]; then
+        service=$(tcc_pending)
+        # 立ち上がらない知らせの後に確認が出ることもあるため、確認の知らせはそれとは別に 1 回だけ出す
+        if [ -n "$service" ]; then
+          case $sent in *tcc*) ;; *)
+            notify "$host の画面に claude の$(service_label "$service")の許可の確認が出ていて Conductor が止まっています。画面で「許可」を押してください"
+            sent="$sent tcc" ;;
+          esac
+        elif [ -z "$sent" ]; then
+          notify "$host の Conductor が起動から $((first_wait / 60)) 分たっても立ち上がりません。ログ: ${logPath}"
+          sent="stuck"
+        fi
+      fi
+      /bin/sleep "$poll"
+    done
+  '';
+
   # ~/Documents に触るのは macOS の /bin/bash にする。書類フォルダの保護は実行ファイルごとに許可を見るため、
   # 同じ形 (/bin/bash で cd してから claude を exec) で動いている claude-local の LaunchAgent に合わせる
   startScript = pkgs.writeText "quartetto-conductor-start.sh" ''
@@ -174,6 +269,9 @@ let
         echo "$sid $fails $now" > ${resumeState}
       fi
     fi
+
+    # exec の後も pid は変わらないため、自分の pid を remote-control の pid として見張りに渡す
+    /bin/bash ${watchScript} "$$" </dev/null &
 
     # bash 自身は書類フォルダの中身を読めない (LaunchAgent で ls が Operation not permitted) ため、cd は claude に置き換わる直前に行う
     cd ${repoDir} || exit 1
