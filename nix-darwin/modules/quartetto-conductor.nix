@@ -82,12 +82,13 @@ let
     ok_log_interval=''${QT_CW_OK_LOG_INTERVAL:-3600}
     uid=$(/usr/bin/id -u)
     service=gui/$uid/org.nixos.quartetto-conductor
+    agents_dir=''${QT_CW_AGENTS_DIR:-${homeDir}/Library/LaunchAgents}
 
     log() { echo "$(/bin/date -r "$now" '+%Y-%m-%dT%H:%M:%S%z') [watch] $*"; }
     hhmm() { /bin/date -r "$1" '+%H:%M'; }
 
     # 前回までの様子。自分で書いた key=value だけを読む
-    status="" strikes=0 since=0 boot_at=0 last_pid="" last_kick=0 episode_kicked=0 kick_failed=0 notified="" last_ok_log=0 was_applying="" takeover_at=0
+    status="" strikes=0 since=0 boot_at=0 last_pid="" last_kick=0 episode_kicked=0 notified="" last_ok_log=0 was_applying="" takeover_at=0
     # shellcheck disable=SC1090
     [ -f "$state_file" ] && . "$state_file"
     save() {
@@ -100,7 +101,6 @@ let
     last_pid=$cur_pid
     last_kick=$last_kick
     episode_kicked=$episode_kicked
-    kick_failed=$kick_failed
     notified="$notified"
     last_ok_log=$last_ok_log
     was_applying=$applying
@@ -122,6 +122,17 @@ let
       body=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
       hub_curl -o /dev/null -H 'Content-Type: application/json' --data-binary "$body" "$hub/v1/console/replies" ||
         log "Hub に届かず、ログにだけ残しました"
+    }
+
+    # Conductor が自分で bootout すると launchd から消え、kickstart では戻らないため plist から読み込み直す
+    ensure_loaded() {
+      "$launchctl" print "gui/$uid/$1" >/dev/null 2>&1 && return 0
+      log "見張り: $1 が launchd に読み込まれていないため読み込み直します"
+      if "$launchctl" bootstrap "gui/$uid" "$agents_dir/$1.plist"; then
+        notify "$1 が launchd から外れていたので読み込み直しました"
+      else
+        notify "$1 が launchd から外れていて、読み込み直しにも失敗しました。ログ: ${logPath}"
+      fi
     }
 
     pid_of() { "$launchctl" print "$1" 2>/dev/null | /usr/bin/awk '$1 == "pid" && $2 == "=" { print $3; exit }'; }
@@ -180,6 +191,8 @@ let
     applying=""
     [ -n "$(pid_of "gui/$uid/com.void2610.qt-apply-nix")" ] && applying=1
     if [ -n "$applying" ] && [ -z "$was_applying" ]; then log "見張り: nix-config を当てている間は動きません"; fi
+    # 当てている間は nix-darwin が下ろして読み込み直すため、外れていても触らない
+    [ -z "$applying" ] && ensure_loaded org.nixos.quartetto-conductor-claude-watch
     # 正常だった Conductor の pid が変わったら起動とみなす。止まったまま落ち続ける間は起動に数えず、知らせを遅らせない
     if [ -n "$applying" ] || [ "$boot_at" = 0 ] || { [ -n "$cur_pid" ] && [ "$cur_pid" != "$last_pid" ] && [ "$status" = ok ]; }; then
       boot_at=$now
@@ -251,7 +264,7 @@ let
 
     if [ "$kind" = ok ] && [ -n "$notified" ]; then
       notify "Conductor が戻りました"
-      notified="" episode_kicked=0 kick_failed=0
+      notified="" episode_kicked=0
     fi
 
     # w1 への ssh を毎分打たないよう、引き継ぎの印は 5 分おきにだけ確かめ直す
@@ -277,23 +290,32 @@ let
         notified="$notified tcc" ;;
       esac
     elif [ -n "$act" ] && [ "$kind" = stuck ]; then
-      if [ "$kick_failed" = 1 ]; then
+      if [ "$episode_kicked" = 1 ] && [ $((now - last_kick)) -lt "$kick_wait" ]; then
         :
-      elif [ "$episode_kicked" = 1 ] && [ $((now - last_kick)) -lt "$kick_wait" ]; then
-        :
-      elif [ "$episode_kicked" = 1 ] || [ $((now - last_kick)) -lt "$kick_interval" ]; then
-        # 起動し直しは 30 分に 1 回まで。戻らないものを起動し直し続けず、人間に任せる
-        notify "起動し直しても戻りません (見えたこと: $reasons)。ログ: ${logPath}"
-        notified="$notified failed" kick_failed=1
-      elif [ -z "$body" ] && in_takeover; then
-        # w1 の控えが引き継いでいる間は起動スクリプトが本体を立てずに待つのが正しい
-        [ "$status" = takeover ] || log "見張り: w1 に引き継ぎの印があるため、起動し直しません"
-        kind=takeover
       else
-        log "見張り: $service を起動し直します"
-        "$launchctl" kickstart -k "$service" || log "起動し直しに失敗しました"
-        notify "Conductor が $(hhmm "$since") から止まっていたので起動し直しました (見えたこと: $reasons)"
-        notified="$notified kick" episode_kicked=1 last_kick=$now boot_at=$now strikes=0
+        if [ "$episode_kicked" = 1 ] || [ $((now - last_kick)) -lt "$kick_interval" ]; then
+          # 人間への知らせは同じ止まりの間に 1 回だけにし、起動し直しは下で 30 分おきに試し続ける
+          case " $notified " in *" failed "*) ;; *)
+            notify "起動し直しても戻りません (見えたこと: $reasons)。ログ: ${logPath}"
+            notified="$notified failed" ;;
+          esac
+        fi
+        if [ $((now - last_kick)) -lt "$kick_interval" ]; then
+          :
+        elif [ -z "$body" ] && in_takeover; then
+          # w1 の控えが引き継いでいる間は起動スクリプトが本体を立てずに待つのが正しい
+          [ "$status" = takeover ] || log "見張り: w1 に引き継ぎの印があるため、起動し直しません"
+          kind=takeover
+        else
+          ensure_loaded org.nixos.quartetto-conductor
+          log "見張り: $service を起動し直します"
+          "$launchctl" kickstart -k "$service" || log "起動し直しに失敗しました"
+          case " $notified " in *" kick "*) ;; *)
+            notify "Conductor が $(hhmm "$since") から止まっていたので起動し直しました (見えたこと: $reasons)"
+            notified="$notified kick" ;;
+          esac
+          episode_kicked=1 last_kick=$now boot_at=$now strikes=0
+        fi
       fi
     fi
 
