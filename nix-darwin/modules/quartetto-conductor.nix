@@ -372,7 +372,7 @@ let
     fi
 
     # marketplace の取得は GitHub への接続が要るため、quartetto-worker の導入 (quartetto-relay.nix) と同じく失敗したら間を置いてやり直す
-    # 書類フォルダの許可を版ごとに聞き直されないよう、claude-code-fixed-path.nix が置く版を含まない決まったパスから動かす
+    # 書類フォルダの許可を版ごとに聞き直されないよう、homebrew-cli-fixed-path.nix が置く版を含まない決まったパスから動かす
     claude=${homeDir}/.local/libexec/claude-code/claude
     # 写しがまだ無い初回の起動でも止まらないよう、Homebrew の claude で動かす
     [ -x "$claude" ] || claude=/opt/homebrew/bin/claude
