@@ -130,6 +130,8 @@ let
       brews = [ "hashiiiii/tap/prefablens" ];
       casks = desktopCasks ++ [
         "affinity"
+        # Google Pro プランで Gemini を Antigravity CLI (agy) から使うため。試すのは m5 (game) だけなので common / desktop には入れない
+        "antigravity-cli"
         "discord"
         "obs"
         "sf-symbols"
