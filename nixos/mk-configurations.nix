@@ -54,6 +54,8 @@ let
         profile = cfg.profile;
         # 控えの Conductor が m5 への ssh の ProxyCommand に使う (RL-07)
         quartettoQtRelay = quartetto.packages.${cfg.system}.qt-relay;
+        # quartetto の flake が出す中継エージェント (RL-10)。モジュールから使う
+        quartettoRelayAgent = quartetto.packages.${cfg.system}.relay-agent;
       };
       modules = [
         # flake 共通の nixpkgs 設定 (allowUnfree など) を NixOS 側でもそのまま使う。
