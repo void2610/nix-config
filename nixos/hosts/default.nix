@@ -12,7 +12,10 @@ let
       username = "shuya";
       profile = "wsl";
       # m1 の Conductor が止まったときの控え
-      extraModules = [ ../modules/quartetto-conductor.nix ];
+      extraModules = [
+        ../modules/quartetto-conductor.nix
+        ../modules/quartetto-relay.nix
+      ];
     };
   };
 in
