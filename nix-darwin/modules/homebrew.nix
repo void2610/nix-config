@@ -130,7 +130,7 @@ let
       brews = [ "hashiiiii/tap/prefablens" ];
       casks = desktopCasks ++ [
         "affinity"
-        # Google Pro プランで Gemini を Antigravity CLI (agy) から使うため。試すのは m5 (game) だけなので common / desktop には入れない
+        # Google Pro プランの Gemini を quartetto の Worker が Antigravity CLI (agy) から使うため
         "antigravity-cli"
         "discord"
         "obs"
@@ -167,6 +167,8 @@ let
       # shinkyo の画面を Cloudflare Tunnel で公開する
       brews = [ "cloudflared" ];
       casks = commonCasks ++ [
+        # Google Pro プランの Gemini を quartetto の Worker が Antigravity CLI (agy) から使うため
+        "antigravity-cli"
         "element"
         "unity-hub"
       ];

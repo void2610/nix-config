@@ -95,9 +95,11 @@ in
 {
   # Quartetto の Worker として動かすエージェント CLI と、Editor 操作用の uloop を入れる。
   # Mac は Homebrew で claude-code を追っているが、NixOS では Homebrew が無いので nixpkgs 版を使う。
-  # w1 の Worker は Claude だけで回すので codex は入れない
+  # w1 の Worker は Claude と agy で回すので codex は入れない
   home.packages = [
     claude-code
+    # Google Pro プランの Gemini を quartetto の Worker が Antigravity CLI (agy) から使うため
+    (import ../../pkgs/antigravity-cli.nix { inherit pkgs; })
     uloop
     # Windows の PowerShell をフルパス無しで呼ぶための包み (上の let を参照)
     powershell
