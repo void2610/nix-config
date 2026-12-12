@@ -234,11 +234,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796965992,
-        "narHash": "sha256-46GQaxl6LCoNla+ftyWkvEA4CRF/qPayJpHq72uugSs=",
+        "lastModified": 1797077288,
+        "narHash": "sha256-F0NWTLP3gfOOOLUFO5aLpXhrDNqq98fid76moKBrTfU=",
         "ref": "refs/heads/main",
-        "rev": "8eb2e494a446ea2f85e48284e9dc8346b4c79b30",
-        "revCount": 732,
+        "rev": "95cd9c814ba966ef27bc6d8fa6c27b78de7bfe23",
+        "revCount": 822,
         "type": "git",
         "url": "ssh://git@github.com/void2610/quartetto.git"
       },
