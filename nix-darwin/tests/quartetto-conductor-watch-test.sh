@@ -55,6 +55,8 @@ case $url in
 esac
 STUB
 chmod +x "$work/launchctl" "$work/ps" "$work/curl"
+# TCC の確認は無い場面だけを見るため、実機のログを読ませない
+: > "$work/tcc-empty"
 
 fail=0
 check() { if eval "$2"; then echo "OK: $1"; else echo "NG: $1"; fail=1; fi; }
@@ -68,6 +70,7 @@ run_minutes() {
       QT_CW_LAUNCHCTL="$work/launchctl" QT_CW_PS="$work/ps" QT_CW_TAKEOVER=false \
       QT_CW_HUB_URL="${hub_url:-}" QT_CW_TOKEN_FILE="${token_file:-}" QT_CW_HOST=m1 QT_CW_AGENTS_DIR="$work/agents" \
       QT_CW_CURL="$work/curl" QT_CW_BRIDGE_POINTER="$work/pointer" QT_CW_SWITCH_MARKER="$work/marker" \
+      QT_CW_TCC_FIXTURE="$work/tcc-empty" \
       /bin/bash "$script" >> "$work/out" 2>&1
     grep -E '^(bootstrap|kickstart)' "$work/calls" | sed "s/^/  ${m}分: /" >> "$work/timeline" || true
   done
