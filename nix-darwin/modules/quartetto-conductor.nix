@@ -22,6 +22,8 @@ let
   resumeState = "${homeDir}/.local/share/quartetto/conductor-resume";
   # 見張りが前回までの止まりの回数・起動し直した時刻・出した知らせを持つ場所
   watchState = "${homeDir}/.local/state/quartetto/conductor-watch";
+  # 新しいセッションへの切り替えを見張りが知らせるため、起動側が印を残す場所
+  switchMarker = "${homeDir}/.local/state/quartetto/conductor-switched";
 
   # 信頼ダイアログが書く値そのもの。無いと remote-control のセッションが信頼の確認で止まる
   trustDefaults = builtins.toJSON {
@@ -58,6 +60,58 @@ let
     [ $? -eq 0 ]
   '';
 
+  # つなぎ直しが環境の復活に至らなかった回数を数え、2 回続いたら新しいセッションへ切り替える判定。標準出力はつなぎ直すセッション ID か new か空で、前の remote-control が動いている間は終了コード 3
+  resumeCheck = pkgs.writeText "quartetto-conductor-resume-check.sh" ''
+    # 確かめのため、記録の場所・時刻・ps を環境変数で差し替えられる
+    pointer=''${QT_RC_POINTER:-${bridgePointer}}
+    state=''${QT_RC_STATE:-${resumeState}}
+    marker=''${QT_RC_MARKER:-${switchMarker}}
+    now=''${QT_RC_NOW:-$(/bin/date +%s)}
+    ps=''${QT_RC_PS:-/bin/ps}
+    jq=${pkgs.jq}/bin/jq
+
+    sid=$("$jq" -r '.sessionId // empty' "$pointer" 2>/dev/null)
+    [ -n "$sid" ] || exit 0
+    # 前の remote-control がまだフォルダを離していない間は、失敗にも試みにも数えない
+    prev_pid=$("$jq" -r '.pid // empty' "$pointer" 2>/dev/null)
+    if [ -n "$prev_pid" ] && "$ps" -p "$prev_pid" -o command= 2>/dev/null | /usr/bin/grep -q "remote-control"; then
+      exit 3
+    fi
+    # 復活の時刻はミリ秒の数値で、試みの開始時に控えた値から進んだかどうかで復活を見分ける
+    revived=$("$jq" -r '.environmentRevivedAt // 0' "$pointer" 2>/dev/null)
+    case $revived in "" | *[!0-9]*) revived=0 ;; esac
+    last_sid="" fails=0 last_at=0 last_revived=0
+    read -r last_sid fails last_at last_revived 2>/dev/null < "$state" || true
+    case $fails in "" | *[!0-9]*) fails=0 ;; esac
+    case $last_at in "" | *[!0-9]*) last_at=0 ;; esac
+    case $last_revived in "" | *[!0-9]*) last_revived=0 ;; esac
+    if [ "$last_sid" = "$sid" ] && [ "$last_at" -gt 0 ]; then
+      if [ "$revived" -gt "$last_revived" ]; then
+        fails=0
+      else
+        dur=$((now - last_at))
+        # 復活待ちの途中で殺された試みは失敗に数えず、すぐ落ちたものと居座ったものだけ数える
+        if [ "$dur" -ge 0 ] && { [ "$dur" -le 300 ] || [ "$dur" -ge 900 ]; }; then
+          fails=$((fails + 1))
+        fi
+      fi
+    else
+      fails=0
+    fi
+    if [ "$fails" -ge 2 ]; then
+      /bin/mv "$pointer" "$pointer.bak-$now"
+      /bin/rm -f "$state"
+      # 切り替えた知らせは見張りが出すため、印だけを残す
+      /bin/mkdir -p "$(/usr/bin/dirname "$marker")"
+      echo "$now" > "$marker"
+      echo new
+      exit 0
+    fi
+    /bin/mkdir -p "$(/usr/bin/dirname "$state")"
+    echo "$sid $fails $now $revived" > "$state"
+    echo "$sid"
+  '';
+
   # Conductor が動いているかを 1 分おきに外から確かめ、止まっていれば原因を Console に知らせ、直せるものは起動し直して直す。
   # TCC の確認は起動し直しても消えず確認が増えるだけなので、知らせるだけで Conductor には触らない
   watchScript = pkgs.writeText "quartetto-conductor-watch.sh" ''
@@ -69,6 +123,9 @@ let
     host=''${QT_CW_HOST:-${relay.host}}
     launchctl=''${QT_CW_LAUNCHCTL:-/bin/launchctl}
     ps=''${QT_CW_PS:-/bin/ps}
+    curl=''${QT_CW_CURL:-${pkgs.curl}/bin/curl}
+    bridge_pointer=''${QT_CW_BRIDGE_POINTER:-${bridgePointer}}
+    switch_marker=''${QT_CW_SWITCH_MARKER:-${switchMarker}}
     takeover=''${QT_CW_TAKEOVER:-/bin/bash ${takeoverCheck}}
     # 1・2 回だけの止まりは一時的なもの (ターンの切れ目・Hub の揺れ) として動かない
     strikes_needed=''${QT_CW_STRIKES:-3}
@@ -79,6 +136,8 @@ let
     pending_wait=''${QT_CW_PENDING_WAIT:-300}
     kick_interval=''${QT_CW_KICK_INTERVAL:-1800}
     kick_wait=''${QT_CW_KICK_WAIT:-600}
+    # 復活に 12 分以上かかった回があるため、復活待ちの起動し直しは 20 分待つ
+    revival_wait=''${QT_CW_REVIVAL_WAIT:-1200}
     ok_log_interval=''${QT_CW_OK_LOG_INTERVAL:-3600}
     uid=$(/usr/bin/id -u)
     service=gui/$uid/org.nixos.quartetto-conductor
@@ -88,7 +147,7 @@ let
     hhmm() { /bin/date -r "$1" '+%H:%M'; }
 
     # 前回までの様子。自分で書いた key=value だけを読む
-    status="" strikes=0 since=0 boot_at=0 last_pid="" last_kick=0 episode_kicked=0 notified="" last_ok_log=0 was_applying="" takeover_at=0
+    status="" strikes=0 since=0 boot_at=0 last_pid="" last_kick=0 episode_kicked=0 notified="" last_ok_log=0 was_applying="" takeover_at=0 diag_pid=""
     # shellcheck disable=SC1090
     [ -f "$state_file" ] && . "$state_file"
     save() {
@@ -105,6 +164,7 @@ let
     last_ok_log=$last_ok_log
     was_applying=$applying
     takeover_at=$takeover_at
+    diag_pid=$diag_pid
     STATE
       /bin/mv "$state_file.tmp" "$state_file"
     }
@@ -115,13 +175,17 @@ let
       token=$(/usr/bin/tr -d '[:space:]' < "$token_file")
       # 届かない間のエラーを毎分ログに書かないよう、curl のエラー出力は捨てて呼び出し側で記録する
       printf 'header = "Authorization: Bearer %s"\n' "$token" |
-        ${pkgs.curl}/bin/curl -s -f -m 15 -K - "$@"
+        "$curl" -s -f -m 15 -K - "$@"
     }
+    # 届いたかどうかを返すため、知らせを消してよいかの判定に使える
     notify() {
       log "知らせ: $1"
       body=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
-      hub_curl -o /dev/null -H 'Content-Type: application/json' --data-binary "$body" "$hub/v1/console/replies" ||
-        log "Hub に届かず、ログにだけ残しました"
+      if hub_curl -o /dev/null -H 'Content-Type: application/json' --data-binary "$body" "$hub/v1/console/replies"; then
+        return 0
+      fi
+      log "Hub に届かず、ログにだけ残しました"
+      return 1
     }
 
     # Conductor が自分で bootout すると launchd から消え、kickstart では戻らないため plist から読み込み直す
@@ -186,6 +250,24 @@ let
     cur_pid=$(pid_of "$service")
     body=""
     [ -n "$cur_pid" ] && body=$(body_pid "$cur_pid")
+    # 起動し直しの判断に使うため、remote-control 自体が居るかとその起動からの時間を先に取る
+    rc="" rc_age=""
+    if [ -n "$cur_pid" ]; then
+      "$ps" -p "$cur_pid" -o command= 2>/dev/null | /usr/bin/grep -q "remote-control" && rc=1
+      rc_age=$(pid_age "$cur_pid")
+      case $rc_age in "" | *[!0-9]*) rc_age="" ;; esac
+    fi
+    revival=""
+    [ -n "$rc" ] && [ -z "$body" ] && revival=1
+
+    # 新しいセッションへの切り替えは起動側が印を残すため、知らせはここで 1 回だけ出す
+    if [ -f "$switch_marker" ]; then
+      switched_at=$(/bin/cat "$switch_marker" 2>/dev/null)
+      case $switched_at in "" | *[!0-9]*) switched_at=$now ;; esac
+      if notify "Conductor が新しいセッションに切り替えました ($(hhmm "$switched_at")、理由: つなぎ直しが 2 回続けて環境の復活に至らなかったため)"; then
+        /bin/rm -f "$switch_marker"
+      fi
+    fi
 
     # 当てている間は Conductor が下ろされ起動し直されるため、当て終わりを起動とみなして待つ
     applying=""
@@ -205,7 +287,12 @@ let
       [ -n "''${2:-}" ] && [ "$2" -lt "$evidence_at" ] && evidence_at=$2
       :
     }
-    [ -z "$body" ] && add_reason "本体 (--sdk-url の claude) が居ない"
+    # 打つ手が違うため、remote-control が居ない止まりと復活待ちを分けて知らせる
+    if [ -n "$revival" ]; then
+      add_reason "復活待ち (remote-control は居るが Connecting に達していない)"
+    elif [ -z "$body" ]; then
+      add_reason "remote-control が居ない"
+    fi
 
     hub_ok="" limit_until=0
     if conv=$(hub_curl "$hub/v1/console/conversation") && pend=$(hub_curl "$hub/v1/console/messages?pending=1"); then
@@ -233,8 +320,7 @@ let
       kind=limit
     else
       if [ -n "$cur_pid" ]; then
-        age=$(pid_age "$cur_pid")
-        tcc_service=$(tcc_pending "$cur_pid $body" $((now - ''${age:-3600})))
+        tcc_service=$(tcc_pending "$cur_pid $body" $((now - ''${rc_age:-3600})))
       fi
       if [ -n "$tcc_service" ]; then kind=tcc; else kind=stuck; fi
     fi
@@ -273,6 +359,26 @@ let
       $takeover </dev/null && takeover_at=$now
     }
 
+    # 理由がどこにも残らないまま居座る形を追えるよう、復活待ちが長引いたら状態を 1 回だけログに残す
+    if [ -n "$revival" ] && [ -n "$rc_age" ] && [ "$rc_age" -ge "$revival_wait" ] && [ "$diag_pid" != "$cur_pid" ]; then
+      diag_pid=$cur_pid
+      log "見張り: 復活待ちが $((rc_age / 60)) 分続いています。プロセス: $("$ps" -p "$cur_pid" -o pid=,ppid=,etime=,state=,command= 2>/dev/null | /usr/bin/sed -E 's/[A-Za-z0-9_-]{16,}/<伏せた>/g')"
+      if [ -f "$bridge_pointer" ]; then
+        log "見張り: bridge-pointer.json: $(${pkgs.jq}/bin/jq -c 'walk(if type == "string" and length >= 16 then "<伏せた>" else . end)' "$bridge_pointer" 2>/dev/null || echo 読めませんでした)"
+      else
+        log "見張り: bridge-pointer.json がありません"
+      fi
+    fi
+
+    # 復活待ちを途中で切らないよう、起動し直しから一定時間は起動し直さない
+    revival_hold=""
+    next_kick_at=$((last_kick + kick_interval))
+    if [ -n "$revival" ] && [ -n "$rc_age" ]; then
+      revival_until=$((now - rc_age + revival_wait))
+      [ "$revival_until" -gt "$next_kick_at" ] && next_kick_at=$revival_until
+      [ "$now" -lt "$revival_until" ] && revival_hold=1
+    fi
+
     act=""
     if [ "$strikes" -ge "$strikes_needed" ]; then
       if [ -n "$applying" ]; then
@@ -293,14 +399,20 @@ let
       if [ "$episode_kicked" = 1 ] && [ $((now - last_kick)) -lt "$kick_wait" ]; then
         :
       else
-        if [ "$episode_kicked" = 1 ] || [ $((now - last_kick)) -lt "$kick_interval" ]; then
+        if [ -n "$revival" ] && { [ -n "$revival_hold" ] || [ $((now - last_kick)) -lt "$kick_interval" ]; }; then
+          # 次に何が起きるか分かるよう、起動し直しの時刻と切り替えの予告を 1 回だけ知らせる
+          case " $notified " in *" revival "*) ;; *)
+            notify "Conductor が復活待ちです (remote-control は居るが Connecting に達していません)。次に起動し直すのは $(hhmm "$next_kick_at") で、それでも戻らなければ新しいセッションに切り替えます"
+            notified="$notified revival" ;;
+          esac
+        elif [ -z "$revival" ] && { [ "$episode_kicked" = 1 ] || [ $((now - last_kick)) -lt "$kick_interval" ]; }; then
           # 人間への知らせは同じ止まりの間に 1 回だけにし、起動し直しは下で 30 分おきに試し続ける
           case " $notified " in *" failed "*) ;; *)
             notify "起動し直しても戻りません (見えたこと: $reasons)。ログ: ${logPath}"
             notified="$notified failed" ;;
           esac
         fi
-        if [ $((now - last_kick)) -lt "$kick_interval" ]; then
+        if [ $((now - last_kick)) -lt "$kick_interval" ] || [ -n "$revival_hold" ]; then
           :
         elif [ -z "$body" ] && in_takeover; then
           # w1 の控えが引き継いでいる間は起動スクリプトが本体を立てずに待つのが正しい
@@ -414,38 +526,25 @@ let
       exit 1
     fi
     # 起動し直しで会話と文脈を失わないよう、前回のセッションにつなぎ直す。新しいセッションは、つなぎ直せないときだけ作る
-    sid=$(${pkgs.jq}/bin/jq -r '.sessionId // empty' ${bridgePointer} 2>/dev/null)
-    if [ -n "$sid" ]; then
-      # 止めた前の remote-control がフォルダを離すまで数分かかることがあり、その間の起動の失敗はつなぎ直しの失敗に数えない
-      prev_pid=$(${pkgs.jq}/bin/jq -r '.pid // empty' ${bridgePointer} 2>/dev/null)
-      if [ -n "$prev_pid" ] && [ "$prev_pid" != "$$" ] && /bin/ps -p "$prev_pid" -o command= 2>/dev/null | /usr/bin/grep -q "remote-control"; then
-        log "前の Conductor (pid $prev_pid) がまだ動いているため、止まるのを待ちます"
-        /bin/sleep 30
-        exit 1
-      fi
-      last_sid="" fails="" last_at=""
-      read -r last_sid fails last_at 2>/dev/null < ${resumeState}
-      now=$(/bin/date +%s)
-      # 5 分もたずに落ちた起動は、つなぎ直しの失敗とみなす (アーカイブ済み・見つからない・Hub に届かない)
-      if [ "$last_sid" = "$sid" ] && [ $((now - ''${last_at:-0})) -lt 300 ]; then
-        fails=$((''${fails:-0} + 1))
-      else
-        fails=0
-      fi
-      if [ "$fails" -ge 3 ]; then
-        /bin/mv ${bridgePointer} "${bridgePointer}.bak-$now"
-        /bin/rm -f ${resumeState}
-        log "セッション $sid に 3 回続けてつなぎ直せなかったため、記録を退避して新しいセッションを作ります"
-        sid=""
-      else
-        echo "$sid $fails $now" > ${resumeState}
-      fi
+    resume=$(/bin/bash ${resumeCheck})
+    resume_rc=$?
+    # 止めた前の remote-control がフォルダを離すまで数分かかることがあり、その間は判定を進めずに待つ
+    if [ "$resume_rc" = 3 ]; then
+      log "前の Conductor がまだ動いているため、止まるのを待ちます"
+      /bin/sleep 30
+      exit 1
     fi
+    sid=""
+    case $resume in
+      new) log "つなぎ直しが 2 回続けて環境の復活に至らなかったため、記録を退避して新しいセッションを作ります" ;;
+      "") ;;
+      *) sid=$resume ;;
+    esac
 
     # bash 自身は書類フォルダの中身を読めない (LaunchAgent で ls が Operation not permitted) ため、cd は claude に置き換わる直前に行う
     cd ${repoDir} || exit 1
     if [ -n "$sid" ]; then
-      log "前回のセッション $sid につなぎ直します"
+      log "前回のセッションにつなぎ直します"
       # 記録が 4 時間より古いと失敗する --continue は使わない。環境が期限切れだと本体が新しいセッションを作るため名前も渡す
       exec "$claude" remote-control --permission-mode bypassPermissions --session-id "$sid" --name Conductor --settings ${conductorSettings}
     fi

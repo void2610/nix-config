@@ -27,6 +27,8 @@ let
     builtins.replaceStrings [ "/" ] [ "-" ] repoDir
   }/bridge-pointer.json";
   resumeState = "${homeDir}/.local/share/quartetto/conductor-resume";
+  # 新しいセッションへの切り替えの印。m1 と同じ場所に置き、知らせの道ができたらそのまま使えるようにする
+  switchMarker = "${stateDir}/conductor-switched";
 
   # 信頼ダイアログが書く値そのもの。無いと remote-control のセッションが信頼の確認で止まる
   trustDefaults = builtins.toJSON {
@@ -109,6 +111,58 @@ let
       echo "clone の更新に失敗しました ($before のまま起動します): $(echo "$err" | tail -n 1)"
     fi
     exit 0
+  '';
+
+  # つなぎ直しが環境の復活に至らなかった回数を数え、2 回続いたら新しいセッションへ切り替える判定。標準出力はつなぎ直すセッション ID か new か空で、前の remote-control が動いている間は終了コード 3
+  resumeCheck = pkgs.writeText "quartetto-conductor-resume-check.sh" ''
+    # 確かめのため、記録の場所・時刻・ps を環境変数で差し替えられる
+    pointer=''${QT_RC_POINTER:-${bridgePointer}}
+    state=''${QT_RC_STATE:-${resumeState}}
+    marker=''${QT_RC_MARKER:-${switchMarker}}
+    now=''${QT_RC_NOW:-$(date +%s)}
+    ps=''${QT_RC_PS:-ps}
+    jq=${pkgs.jq}/bin/jq
+
+    sid=$("$jq" -r '.sessionId // empty' "$pointer" 2>/dev/null)
+    [ -n "$sid" ] || exit 0
+    # 前の remote-control がまだフォルダを離していない間は、失敗にも試みにも数えない
+    prev_pid=$("$jq" -r '.pid // empty' "$pointer" 2>/dev/null)
+    if [ -n "$prev_pid" ] && "$ps" -p "$prev_pid" -o command= 2>/dev/null | grep -q "remote-control"; then
+      exit 3
+    fi
+    # 復活の時刻はミリ秒の数値で、試みの開始時に控えた値から進んだかどうかで復活を見分ける
+    revived=$("$jq" -r '.environmentRevivedAt // 0' "$pointer" 2>/dev/null)
+    case $revived in "" | *[!0-9]*) revived=0 ;; esac
+    last_sid="" fails=0 last_at=0 last_revived=0
+    read -r last_sid fails last_at last_revived 2>/dev/null < "$state" || true
+    case $fails in "" | *[!0-9]*) fails=0 ;; esac
+    case $last_at in "" | *[!0-9]*) last_at=0 ;; esac
+    case $last_revived in "" | *[!0-9]*) last_revived=0 ;; esac
+    if [ "$last_sid" = "$sid" ] && [ "$last_at" -gt 0 ]; then
+      if [ "$revived" -gt "$last_revived" ]; then
+        fails=0
+      else
+        dur=$((now - last_at))
+        # 復活待ちの途中で殺された試みは失敗に数えず、すぐ落ちたものと居座ったものだけ数える
+        if [ "$dur" -ge 0 ] && { [ "$dur" -le 300 ] || [ "$dur" -ge 900 ]; }; then
+          fails=$((fails + 1))
+        fi
+      fi
+    else
+      fails=0
+    fi
+    if [ "$fails" -ge 2 ]; then
+      mv "$pointer" "$pointer.bak-$now"
+      rm -f "$state"
+      # 切り替えた知らせの道が w1 にはまだ無いため、印だけを残す
+      mkdir -p "$(dirname "$marker")"
+      echo "$now" > "$marker"
+      echo new
+      exit 0
+    fi
+    mkdir -p "$(dirname "$state")"
+    echo "$sid $fails $now $revived" > "$state"
+    echo "$sid"
   '';
 
   startScript = pkgs.writeShellScript "quartetto-conductor-start" ''
@@ -198,39 +252,30 @@ let
       fi
     fi
 
-    # 起動し直しで会話と文脈を失わないよう、前回のセッションにつなぎ直す
-    sid=$(jq -r '.sessionId // empty' ${bridgePointer} 2>/dev/null)
-    if [ -n "$sid" ] && [ -z "$dry" ]; then
-      prev_pid=$(jq -r '.pid // empty' ${bridgePointer} 2>/dev/null)
-      if [ -n "$prev_pid" ] && [ "$prev_pid" != "$$" ] && ps -p "$prev_pid" -o args= 2>/dev/null | grep -q "remote-control"; then
-        log "前の Conductor (pid $prev_pid) がまだ動いているため、止まるのを待ちます"
+    # 起動し直しで会話と文脈を失わないよう、前回のセッションにつなぎ直す。空走りでは判定を進めない
+    sid=""
+    if [ -n "$dry" ]; then
+      sid=$(jq -r '.sessionId // empty' ${bridgePointer} 2>/dev/null)
+    else
+      resume=$(/bin/bash ${resumeCheck})
+      resume_rc=$?
+      # 止めた前の remote-control がフォルダを離すまで数分かかることがあり、その間は判定を進めずに待つ
+      if [ "$resume_rc" = 3 ]; then
+        log "前の Conductor がまだ動いているため、止まるのを待ちます"
         sleep 30
         exit 1
       fi
-      mkdir -p "$(dirname ${resumeState})"
-      last_sid="" fails="" last_at=""
-      read -r last_sid fails last_at 2>/dev/null < ${resumeState}
-      now=$(date +%s)
-      # 5 分もたずに落ちた起動は、つなぎ直しの失敗とみなす
-      if [ "$last_sid" = "$sid" ] && [ $((now - ''${last_at:-0})) -lt 300 ]; then
-        fails=$((''${fails:-0} + 1))
-      else
-        fails=0
-      fi
-      if [ "$fails" -ge 3 ]; then
-        mv ${bridgePointer} "${bridgePointer}.bak-$now"
-        rm -f ${resumeState}
-        log "セッション $sid に 3 回続けてつなぎ直せなかったため、記録を退避して新しいセッションを作ります"
-        sid=""
-      else
-        echo "$sid $fails $now" > ${resumeState}
-      fi
+      case $resume in
+        new) log "つなぎ直しが 2 回続けて環境の復活に至らなかったため、記録を退避して新しいセッションを作ります" ;;
+        "") ;;
+        *) sid=$resume ;;
+      esac
     fi
 
     cd ${repoDir} || exit 1
     if [ -n "$sid" ]; then
       set -- ${claude} remote-control --permission-mode bypassPermissions --session-id "$sid" --name Conductor --settings ${conductorSettings}
-      log "前回のセッション $sid につなぎ直します"
+      log "前回のセッションにつなぎ直します"
     else
       # --spawn session が無いと人間のアプリにフォルダが出ず、セッションを始められない
       set -- ${claude} remote-control --permission-mode bypassPermissions --spawn session --name Conductor --settings ${conductorSettings}
@@ -240,7 +285,8 @@ let
       log "空走り: QT_HUB_URL=$QT_HUB_URL QT_HUB_TOKEN_FILE=$QT_HUB_TOKEN_FILE QT_RELAY_HOST=$QT_RELAY_HOST HOME=$HOME"
       log "空走り: node $(node -v) / $(python3 -c 'import PIL; print("Pillow", PIL.__version__)') / pnpm $(pnpm -v) / $(gh --version | head -1) / $(git --version) / claude $(${claude} --version)"
       log "空走り: cwd=$(pwd)"
-      log "空走り: exec $*"
+      # セッション ID をログに残さないよう、長い英数字は伏せて出す
+      log "空走り: exec $(printf '%s' "$*" | ${pkgs.gnused}/bin/sed -E 's/[A-Za-z0-9_-]{16,}/<伏せた>/g')"
       exit 0
     fi
     exec "$@"
