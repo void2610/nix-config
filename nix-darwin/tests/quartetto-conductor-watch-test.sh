@@ -276,4 +276,22 @@ run_minutes $((start + 360)) 4 6
 check "後でターンの印を ended にしても二重に kickstart しない" \
   "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '5分: ' ]"
 
+echo "== 12. 切り替えの知らせが出る回に本体が居ない =="
+reset_scene
+rm -f "$work/body"
+echo "$start" > "$work/marker"
+echo dummy > "$work/token"
+hub_url=http://hub.invalid token_file="$work/token"
+write_restart_request "$start_ms" "知らせの上書きの確かめ"
+write_turn_ended $((start_ms + 30000))
+run_minutes "$start" 2
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "切り替えの知らせが出ても、本体が居なければ予約で kickstart しない" \
+  "[ ! -s '$work/timeline' ] && [ -e '$work/restart-request.json' ] && [ ! -e '$work/marker' ] && [ \$(grep -c '知らせ: Conductor が新しいセッションに切り替えました' '$work/out') -eq 1 ]"
+: > "$work/body"
+run_minutes $((start + 180)) 1 3
+cat "$work/timeline"
+check "本体が戻れば残っていた予約で kickstart する" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '3分: ' ] && [ ! -e '$work/restart-request.json' ]"
+
 exit "$fail"

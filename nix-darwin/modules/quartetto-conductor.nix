@@ -199,8 +199,9 @@ let
     # 届いたかどうかを返すため、知らせを消してよいかの判定に使える
     notify() {
       log "知らせ: $1"
-      body=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
-      if hub_curl -o /dev/null -H 'Content-Type: application/json' --data-binary "$body" "$hub/v1/console/replies"; then
+      # 本体の pid を持つ body を上書きしないよう、知らせの本文は別の変数に入れる
+      payload=$(${pkgs.jq}/bin/jq -cn --arg t "$1" '{text: $t, finalized: true}')
+      if hub_curl -o /dev/null -H 'Content-Type: application/json' --data-binary "$payload" "$hub/v1/console/replies"; then
         return 0
       fi
       log "Hub に届かず、ログにだけ残しました"
