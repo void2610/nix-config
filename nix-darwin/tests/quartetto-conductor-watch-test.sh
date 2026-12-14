@@ -24,7 +24,7 @@ case $1 in
       echo "pid = $(cat "$QT_TEST_DIR/pid")"
     fi ;;
   bootstrap) label=$(basename "$3" .plist); echo "$label" >> "$QT_TEST_DIR/loaded" ;;
-  kickstart) : ;;
+  kickstart) if [ -f "$QT_TEST_DIR/kick-fail" ]; then exit 1; fi ;;
 esac
 STUB
 # 本体・remote-control の有無と起動からの時間を、ファイルと時刻の差し替えで作る
@@ -63,16 +63,18 @@ check() { if eval "$2"; then echo "OK: $1"; else echo "NG: $1"; fail=1; fi; }
 
 # 0 分目から minutes 分目まで 1 分おきに見張りを走らせる
 run_minutes() {
-  local start=$1 minutes=$2 m
+  local start=$1 minutes=$2 offset=${3:-0} m
   for ((m = 0; m <= minutes; m++)); do
     : > "$work/calls"
     QT_TEST_DIR=$work QT_CW_NOW=$((start + m * 60)) QT_CW_STATE="$work/state" \
       QT_CW_LAUNCHCTL="$work/launchctl" QT_CW_PS="$work/ps" QT_CW_TAKEOVER=false \
       QT_CW_HUB_URL="${hub_url:-}" QT_CW_TOKEN_FILE="${token_file:-}" QT_CW_HOST=m1 QT_CW_AGENTS_DIR="$work/agents" \
       QT_CW_CURL="$work/curl" QT_CW_BRIDGE_POINTER="$work/pointer" QT_CW_SWITCH_MARKER="$work/marker" \
+      QT_CW_RESTART_REQUEST="$work/restart-request.json" QT_CW_TURN_STATE="$work/turn.json" \
+      QT_CW_RESTART_MAX_AGE="${restart_max_age:-86400}" \
       QT_CW_TCC_FIXTURE="$work/tcc-empty" \
       /bin/bash "$script" >> "$work/out" 2>&1
-    grep -E '^(bootstrap|kickstart)' "$work/calls" | sed "s/^/  ${m}分: /" >> "$work/timeline" || true
+    grep -E '^(bootstrap|kickstart)' "$work/calls" | sed "s/^/  $((offset + m))分: /" >> "$work/timeline" || true
   done
 }
 
@@ -134,5 +136,144 @@ hub_url=http://hub.invalid token_file="$work/token" run_minutes "$start" 2
 grep '知らせ' "$work/out" | sed 's/^/  log: /'
 check "切り替えと理由を Hub へ 1 回だけ知らせ、印を消す" \
   "[ ! -e '$work/marker' ] && [ \$(grep -c 'v1/console/replies' '$work/curl-calls') -eq 1 ] && grep -q '新しいセッションに切り替えました' '$work/curl-calls' && grep -q 'つなぎ直しが 2 回続けて環境の復活に至らなかったため' '$work/curl-calls'"
+
+# 予約の場面は本体が居る正常な形から始め、印と状態を場面ごとに消す
+start_ms=$((start * 1000))
+reset_scene() {
+  printf 'org.nixos.quartetto-conductor\norg.nixos.quartetto-conductor-claude-watch\n' > "$work/loaded"
+  echo 100 > "$work/pid"; : > "$work/rc"; : > "$work/body"
+  rm -f "$work/state" "$work/marker" "$work/pointer" "$work/restart-request.json" "$work/turn.json" "$work/kick-fail"
+  : > "$work/out"; : > "$work/timeline"; : > "$work/curl-calls"
+  hub_url="" token_file="" restart_max_age=86400
+  export QT_TEST_BOOT=$start
+}
+write_restart_request() {
+  printf '{"requested_at":%s,"reason":"%s"}\n' "$1" "$2" > "$work/restart-request.json"
+}
+write_turn_running() {
+  printf '{"state":"running","turn_id":"turn-1","started_at":%s,"ended_at":0}\n' "$start_ms" > "$work/turn.json"
+}
+write_turn_ended() {
+  printf '{"state":"ended","turn_id":"turn-1","started_at":%s,"ended_at":%s}\n' "$start_ms" "$1" > "$work/turn.json"
+}
+write_turn_ended_without_id() {
+  printf '{"state":"ended","turn_id":null,"ended_at":%s}\n' "$1" > "$work/turn.json"
+}
+
+echo "== 5. 予約の後にターンが終わる =="
+reset_scene
+write_restart_request "$start_ms" "mod の版上げ"
+write_turn_running
+run_minutes "$start" 0
+write_turn_ended $((start_ms + 30000))
+run_minutes $((start + 60)) 2 1
+cat "$work/timeline"
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "予約の後のターン終わりで次の分に 1 回だけ kickstart する" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '1分: ' ]"
+check "予約が消え、理由入りの知らせが 1 回だけ出る" \
+  "[ ! -e '$work/restart-request.json' ] && [ \$(grep -c '知らせ: Conductor を予約どおり起動し直しました (理由: mod の版上げ、予約:' '$work/out') -eq 1 ]"
+write_restart_request 0 "取り消し"
+run_minutes $((start + 240)) 0 4
+check "requested_at が 0 の取り消しでは kickstart せず、印を消す" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '1分: ' ] && [ ! -e '$work/restart-request.json' ]"
+
+echo "== 6. ターンが終わっていない、または予約より前に終わっている =="
+reset_scene
+write_restart_request "$start_ms" "ターンの終わり待ち"
+write_turn_running
+run_minutes "$start" 1
+write_turn_ended $((start_ms - 1000))
+run_minutes $((start + 120)) 1 2
+check "running と予約より前の ended では kickstart せず、予約も残る" \
+  "[ ! -s '$work/timeline' ] && [ -e '$work/restart-request.json' ]"
+write_turn_ended_without_id $((start_ms + 210000))
+run_minutes $((start + 240)) 0 4
+check "turn_id の無い ended は起動直後の印として数えない" \
+  "[ ! -s '$work/timeline' ] && [ -e '$work/restart-request.json' ]"
+write_turn_ended $((start_ms + 270000))
+run_minutes $((start + 300)) 2 5
+cat "$work/timeline"
+check "印を予約より後の ended に替えると次の分に kickstart する" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '5分: ' ] && [ ! -e '$work/restart-request.json' ]"
+
+echo "== 7. 予約が上限より古い =="
+reset_scene
+restart_max_age=120
+write_restart_request "$start_ms" "期限切れの確かめ"
+write_turn_running
+run_minutes "$start" 2
+check "上限以内では予約を消さない" "[ -e '$work/restart-request.json' ]"
+run_minutes $((start + 180)) 1 3
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "kickstart せず、予約を消して期限切れの知らせを 1 回出す" \
+  "[ ! -s '$work/timeline' ] && [ ! -e '$work/restart-request.json' ] && [ \$(grep -c '知らせ: Conductor の起動し直しの予約が期限切れになったため.*理由: 期限切れの確かめ' '$work/out') -eq 1 ]"
+
+echo "== 8. 予約を最初に見た後に本体 pid が変わる =="
+reset_scene
+write_restart_request "$start_ms" "別の経路の確かめ"
+write_turn_running
+run_minutes "$start" 0
+echo 101 > "$work/pid"
+write_turn_ended $((start_ms + 30000))
+run_minutes $((start + 60)) 2 1
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "kickstart せず予約を消し、別の経路で起動し直されたことをログに残す" \
+  "[ ! -s '$work/timeline' ] && [ ! -e '$work/restart-request.json' ] && grep -q '別の経路で起動し直されたものとして予約を消します' '$work/out' && ! grep -q '予約どおり起動し直しました' '$work/out'"
+
+echo "== 9. 予約かターンの印が壊れている =="
+reset_scene
+printf '{壊れた' > "$work/restart-request.json"
+write_turn_ended $((start_ms + 30000))
+run_minutes "$start" 1
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "予約の印が壊れた JSON では kickstart せず、予約も消さず、ログに残る" \
+  "[ ! -s '$work/timeline' ] && [ -e '$work/restart-request.json' ] && grep -q '起動し直しの予約の印 .*読めないか形が違う' '$work/out'"
+reset_scene
+write_restart_request "$start_ms" "ターンの印の確かめ"
+printf 'not json' > "$work/turn.json"
+run_minutes "$start" 1
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "ターンの印が壊れた JSON では kickstart せず、予約も消さず、ログに残る" \
+  "[ ! -s '$work/timeline' ] && [ -e '$work/restart-request.json' ] && grep -q 'ターンの印 .*読めないか形が違う' '$work/out'"
+reset_scene
+printf '{"requested_at":"123","reason":"形の確かめ"}\n' > "$work/restart-request.json"
+write_turn_ended $((start_ms + 30000))
+run_minutes "$start" 0
+check "予約の形が違うときも kickstart せず、予約も消さない" \
+  "[ ! -s '$work/timeline' ] && [ -e '$work/restart-request.json' ] && grep -q '起動し直しの予約の印 .*読めないか形が違う' '$work/out'"
+
+echo "== 10. 予約による kickstart が失敗する =="
+reset_scene
+write_restart_request "$start_ms" "失敗の確かめ"
+write_turn_running
+run_minutes "$start" 0
+: > "$work/kick-fail"
+write_turn_ended $((start_ms + 30000))
+run_minutes $((start + 60)) 2 1
+cat "$work/timeline"
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "予約が残り、知らせは 1 回だけで、次の分には再試行しない" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '1分: ' ] && [ -e '$work/restart-request.json' ] && [ \$(grep -c '知らせ: Conductor の起動し直しの予約を実行しようとしましたが、起動し直しに失敗しました' '$work/out') -eq 1 ]"
+rm -f "$work/kick-fail"
+run_minutes $((start + 660)) 1 11
+cat "$work/timeline"
+check "再試行の間隔が過ぎたら予約で起動し直して予約を消す" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '1分: 11分: ' ] && [ ! -e '$work/restart-request.json' ] && [ \$(grep -c '知らせ: Conductor の起動し直しの予約を実行しようとしましたが、起動し直しに失敗しました' '$work/out') -eq 1 ]"
+
+echo "== 11. 止まりの判定で kickstart すると予約も消える =="
+reset_scene
+rm -f "$work/pid" "$work/rc" "$work/body"
+write_restart_request "$start_ms" "止まりとの重なりの確かめ"
+write_turn_running
+run_minutes "$start" 5
+cat "$work/timeline"
+grep -E '見張り|知らせ' "$work/out" | sed 's/^/  log: /'
+check "止まりの kickstart で予約が消える" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '5分: ' ] && [ ! -e '$work/restart-request.json' ] && grep -q '止まりの起動し直しで予約も消します' '$work/out'"
+write_turn_ended $((start_ms + 30000))
+run_minutes $((start + 360)) 4 6
+check "後でターンの印を ended にしても二重に kickstart しない" \
+  "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '5分: ' ]"
 
 exit "$fail"

@@ -24,6 +24,10 @@ let
   watchState = "${homeDir}/.local/state/quartetto/conductor-watch";
   # 新しいセッションへの切り替えを見張りが知らせるため、起動側が印を残す場所
   switchMarker = "${homeDir}/.local/state/quartetto/conductor-switched";
+  # Conductor がターンの途中で自分を止めないよう、起動し直しの予約を置く場所
+  restartRequest = "${homeDir}/.local/state/quartetto/conductor-restart-request.json";
+  # 予約の後にターンが終わったかを見張りが確かめるため、ターンの状態を置く場所
+  turnState = "${homeDir}/.local/state/quartetto/conductor-turn.json";
 
   # 信頼ダイアログが書く値そのもの。無いと remote-control のセッションが信頼の確認で止まる
   trustDefaults = builtins.toJSON {
@@ -126,6 +130,8 @@ let
     curl=''${QT_CW_CURL:-${pkgs.curl}/bin/curl}
     bridge_pointer=''${QT_CW_BRIDGE_POINTER:-${bridgePointer}}
     switch_marker=''${QT_CW_SWITCH_MARKER:-${switchMarker}}
+    restart_request=''${QT_CW_RESTART_REQUEST:-${restartRequest}}
+    turn_state=''${QT_CW_TURN_STATE:-${turnState}}
     takeover=''${QT_CW_TAKEOVER:-/bin/bash ${takeoverCheck}}
     # 1・2 回だけの止まりは一時的なもの (ターンの切れ目・Hub の揺れ) として動かない
     strikes_needed=''${QT_CW_STRIKES:-3}
@@ -139,6 +145,9 @@ let
     # 復活に 12 分以上かかった回があるため、復活待ちの起動し直しは 20 分待つ
     revival_wait=''${QT_CW_REVIVAL_WAIT:-1200}
     ok_log_interval=''${QT_CW_OK_LOG_INTERVAL:-3600}
+    # 予約が古すぎると前提が変わっているため、期限を過ぎたら起動し直さずに知らせる
+    restart_max_age=''${QT_CW_RESTART_MAX_AGE:-86400}
+    case $restart_max_age in "" | *[!0-9]*) restart_max_age=86400 ;; esac
     uid=$(/usr/bin/id -u)
     service=gui/$uid/org.nixos.quartetto-conductor
     agents_dir=''${QT_CW_AGENTS_DIR:-${homeDir}/Library/LaunchAgents}
@@ -148,8 +157,14 @@ let
 
     # 前回までの様子。自分で書いた key=value だけを読む
     status="" strikes=0 since=0 boot_at=0 last_pid="" last_kick=0 episode_kicked=0 notified="" last_ok_log=0 was_applying="" takeover_at=0 diag_pid=""
+    restart_seen_at=0 restart_seen_pid="" restart_retry_at=0 restart_fail_notified=0
     # shellcheck disable=SC1090
     [ -f "$state_file" ] && . "$state_file"
+    # 状態ファイルが壊れていても予約の判定で落ちないよう、数値でない値は初期値に戻す
+    case $restart_seen_at in "" | *[!0-9]*) restart_seen_at=0 ;; esac
+    case $restart_seen_pid in *[!0-9]*) restart_seen_pid="" ;; esac
+    case $restart_retry_at in "" | *[!0-9]*) restart_retry_at=0 ;; esac
+    case $restart_fail_notified in "" | *[!0-9]*) restart_fail_notified=0 ;; esac
     save() {
       /bin/mkdir -p "$(/usr/bin/dirname "$state_file")"
       cat > "$state_file.tmp" <<STATE
@@ -165,6 +180,10 @@ let
     was_applying=$applying
     takeover_at=$takeover_at
     diag_pid=$diag_pid
+    restart_seen_at=$restart_seen_at
+    restart_seen_pid=$restart_seen_pid
+    restart_retry_at=$restart_retry_at
+    restart_fail_notified=$restart_fail_notified
     STATE
       /bin/mv "$state_file.tmp" "$state_file"
     }
@@ -200,6 +219,12 @@ let
     }
 
     pid_of() { "$launchctl" print "$1" 2>/dev/null | /usr/bin/awk '$1 == "pid" && $2 == "=" { print $3; exit }'; }
+
+    # 予約を消したら、控えた pid と再試行の時刻を次の予約に持ち越さない
+    clear_restart_request() {
+      /bin/rm -f "$restart_request"
+      restart_seen_at=0 restart_seen_pid="" restart_retry_at=0 restart_fail_notified=0
+    }
 
     # 会話を動かす本体は remote-control の子として --sdk-url 付きで立つ
     body_pid() {
@@ -370,6 +395,75 @@ let
       fi
     fi
 
+    # 予約の後にターンが終わったときだけ起動し直し、ターンの途中では止めない
+    restart_attempted=""
+    if [ -f "$restart_request" ]; then
+      if restart_parsed=$(${pkgs.jq}/bin/jq -er 'if type == "object" and (.requested_at | type == "number") and .requested_at >= 0 and .requested_at < 100000000000000 and .requested_at == (.requested_at | floor) and ((.reason // "") | type == "string") then "\(.requested_at | floor)\n\((.reason // "") | gsub("[[:cntrl:]]+"; " ") | .[0:200])" else error end' "$restart_request" 2>/dev/null); then
+        restart_requested_at=$(printf '%s\n' "$restart_parsed" | /usr/bin/head -n 1)
+        restart_reason=$(printf '%s\n' "$restart_parsed" | /usr/bin/sed -n '2p')
+        if [ -n "$restart_reason" ]; then
+          restart_detail="理由: $restart_reason、予約: $(hhmm $((restart_requested_at / 1000)))"
+        else
+          restart_detail="予約: $(hhmm $((restart_requested_at / 1000)))"
+        fi
+        if [ "$restart_requested_at" = 0 ]; then
+          log "見張り: 起動し直しの予約が取り消されたため、印を消します"
+          clear_restart_request
+        else
+          # 上書きされた予約では、控えた pid と再試行の時刻を取り直す
+          if [ "$restart_seen_at" != "$restart_requested_at" ]; then
+            restart_seen_at=$restart_requested_at restart_seen_pid=$cur_pid restart_retry_at=0 restart_fail_notified=0
+            log "見張り: 起動し直しの予約を受け付けました ($restart_detail)"
+          elif [ -z "$restart_seen_pid" ] && [ -n "$cur_pid" ]; then
+            restart_seen_pid=$cur_pid
+          fi
+          if [ -n "$restart_seen_pid" ] && [ -n "$cur_pid" ] && [ "$cur_pid" != "$restart_seen_pid" ]; then
+            log "見張り: 予約の後に本体の pid が $restart_seen_pid から $cur_pid に変わったため、別の経路で起動し直されたものとして予約を消します ($restart_detail)"
+            clear_restart_request
+          elif [ $((now * 1000 - restart_requested_at)) -gt $((restart_max_age * 1000)) ]; then
+            notify "Conductor の起動し直しの予約が期限切れになったため、起動し直さずに予約を消しました ($restart_detail)"
+            clear_restart_request
+          elif [ ! -f "$turn_state" ]; then
+            log "見張り: ターンの印 ($turn_state) が無いため、この回は起動し直しません"
+          elif turn_parsed=$(${pkgs.jq}/bin/jq -er 'if type == "object" and (.state == "running" or .state == "ended") and ((.turn_id == null) or (.turn_id | type == "string" or type == "number")) and ((.ended_at // 0) | type == "number") and ((.ended_at // 0) >= 0) and ((.ended_at // 0) < 100000000000000) and (.state == "running" or (.ended_at | type == "number")) then [.state, (if .turn_id == null or .turn_id == "" then "0" else "1" end), ((.ended_at // 0) | floor)] | @tsv else error end' "$turn_state" 2>/dev/null); then
+            read -r turn_state_value turn_has_id turn_ended_at <<EOF2
+    $turn_parsed
+    EOF2
+            # 当て中・復活待ち・TCC の確認中は起動し直しても直らないため、予約のまま待つ
+            if [ "$turn_state_value" = ended ] && [ "$turn_has_id" = 1 ] && [ "$turn_ended_at" -gt "$restart_requested_at" ] && [ -z "$applying" ] && [ -n "$body" ] && [ "$kind" != tcc ] && [ "$now" -ge "$restart_retry_at" ]; then
+              if in_takeover; then
+                [ "$status" = takeover ] || log "見張り: w1 に引き継ぎの印があるため、予約では起動し直しません"
+                kind=takeover
+              else
+                restart_attempted=1
+                ensure_loaded org.nixos.quartetto-conductor
+                log "見張り: 予約の後にターンが終わったため、$service を起動し直します ($restart_detail)"
+                if "$launchctl" kickstart -k "$service"; then
+                  clear_restart_request
+                  last_kick=$now boot_at=$now strikes=0
+                  notify "Conductor を予約どおり起動し直しました ($restart_detail)"
+                else
+                  log "見張り: 予約による起動し直しに失敗しました ($restart_detail)"
+                  restart_retry_at=$((now + kick_wait))
+                  if [ "$restart_fail_notified" = 0 ]; then
+                    notify "Conductor の起動し直しの予約を実行しようとしましたが、起動し直しに失敗しました ($restart_detail)。予約は残しています"
+                    restart_fail_notified=1
+                  fi
+                fi
+              fi
+            fi
+          else
+            log "見張り: ターンの印 ($turn_state) が読めないか形が違うため、この回は起動し直しません"
+          fi
+        fi
+      else
+        log "見張り: 起動し直しの予約の印 ($restart_request) が読めないか形が違うため、この回は起動し直しません"
+      fi
+    elif [ "$restart_seen_at" != 0 ]; then
+      # 印が外で消えたら、控えた pid と再試行の時刻を次の予約に持ち越さない
+      restart_seen_at=0 restart_seen_pid="" restart_retry_at=0 restart_fail_notified=0
+    fi
+
     # 復活待ちを途中で切らないよう、起動し直しから一定時間は起動し直さない
     revival_hold=""
     next_kick_at=$((last_kick + kick_interval))
@@ -380,7 +474,8 @@ let
     fi
 
     act=""
-    if [ "$strikes" -ge "$strikes_needed" ]; then
+    # 予約で起動し直した回に止まりの判定でも重ねて起動し直さない
+    if [ -z "$restart_attempted" ] && [ "$strikes" -ge "$strikes_needed" ]; then
       if [ -n "$applying" ]; then
         :
       elif [ $((now - boot_at)) -lt "$grace" ]; then
@@ -421,7 +516,15 @@ let
         else
           ensure_loaded org.nixos.quartetto-conductor
           log "見張り: $service を起動し直します"
-          "$launchctl" kickstart -k "$service" || log "起動し直しに失敗しました"
+          if "$launchctl" kickstart -k "$service"; then
+            # 止まりの起動し直しで予約の目的も果たすため、二重に起動し直さないよう予約を消す
+            if [ -f "$restart_request" ]; then
+              log "見張り: 止まりの起動し直しで予約も消します"
+              clear_restart_request
+            fi
+          else
+            log "起動し直しに失敗しました"
+          fi
           case " $notified " in *" kick "*) ;; *)
             notify "Conductor が $(hhmm "$since") から止まっていたので起動し直しました (見えたこと: $reasons)"
             notified="$notified kick" ;;
