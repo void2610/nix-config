@@ -66,7 +66,8 @@ run_minutes() {
   local start=$1 minutes=$2 offset=${3:-0} m
   for ((m = 0; m <= minutes; m++)); do
     : > "$work/calls"
-    QT_TEST_DIR=$work QT_CW_NOW=$((start + m * 60)) QT_CW_STATE="$work/state" \
+    # macOS の Bash では UTF-8 の読点が変数名の一部と解釈されることがある
+    LC_ALL=ja_JP.UTF-8 QT_TEST_DIR=$work QT_CW_NOW=$((start + m * 60)) QT_CW_STATE="$work/state" \
       QT_CW_LAUNCHCTL="$work/launchctl" QT_CW_PS="$work/ps" QT_CW_TAKEOVER=false \
       QT_CW_HUB_URL="${hub_url:-}" QT_CW_TOKEN_FILE="${token_file:-}" QT_CW_HOST=m1 QT_CW_AGENTS_DIR="$work/agents" \
       QT_CW_CURL="$work/curl" QT_CW_BRIDGE_POINTER="$work/pointer" QT_CW_SWITCH_MARKER="$work/marker" \

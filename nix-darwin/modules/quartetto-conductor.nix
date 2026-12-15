@@ -309,7 +309,7 @@ let
     # 知らせの「HH:MM から止まっていた」には、見えたことのうち最も早い時刻を使う
     reasons="" evidence_at=$now
     add_reason() {
-      reasons="''${reasons:+$reasons、}$1"
+      reasons="''${reasons:+''${reasons}、}$1"
       [ -n "''${2:-}" ] && [ "$2" -lt "$evidence_at" ] && evidence_at=$2
       :
     }
@@ -403,7 +403,7 @@ let
         restart_requested_at=$(printf '%s\n' "$restart_parsed" | /usr/bin/head -n 1)
         restart_reason=$(printf '%s\n' "$restart_parsed" | /usr/bin/sed -n '2p')
         if [ -n "$restart_reason" ]; then
-          restart_detail="理由: $restart_reason、予約: $(hhmm $((restart_requested_at / 1000)))"
+          restart_detail="理由: ''${restart_reason}、予約: $(hhmm $((restart_requested_at / 1000)))"
         else
           restart_detail="予約: $(hhmm $((restart_requested_at / 1000)))"
         fi
