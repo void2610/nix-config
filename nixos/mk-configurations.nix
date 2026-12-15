@@ -56,6 +56,8 @@ let
         quartettoQtRelay = quartetto.packages.${cfg.system}.qt-relay;
         # quartetto の flake が出す中継エージェント (RL-10)。モジュールから使う
         quartettoRelayAgent = quartetto.packages.${cfg.system}.relay-agent;
+        # 端末で鍵を引き換える CLI は中継と同じ版にそろえる
+        quartettoQtConnection = quartetto.packages.${cfg.system}.qt-connection;
       };
       modules = [
         # flake 共通の nixpkgs 設定 (allowUnfree など) を NixOS 側でもそのまま使う。

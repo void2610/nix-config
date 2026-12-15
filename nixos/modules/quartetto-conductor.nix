@@ -13,8 +13,8 @@ let
   # /mnt/c は改行と速さの問題があるため、Conductor の作業フォルダは WSL の側に置く
   repoDir = "${homeDir}/Documents/GitHub/quartetto";
   artifactsDir = "${homeDir}/Documents/claude-artifacts";
-  # m1 と同じ Hub のトークンを使い、引き継いだ後も Hub からは同じ Conductor に見せる
-  tokenPath = config.sops.secrets.quartetto_relay_token_m1.path;
+  # m1 の鍵を失効させても引き継げるよう、w1 専用の Hub の鍵を使う
+  tokenPath = "${homeDir}/.config/quartetto/keys/hub";
   hubUrl = "https://quartetto-hub.void2610.workers.dev";
   relayHost = "w1";
   # Tailscale の名前。Mac の ssh 設定にある別名 m1 は w1 では引けない
@@ -170,7 +170,7 @@ let
     dry=''${QT_CONDUCTOR_DRY_RUN:-}
     log() { echo "$(date '+%Y-%m-%dT%H:%M:%S%z') $*"; }
 
-    # 起動直後は sops-nix がまだトークンを置いていないことがあるため、最大 10 分待つ
+    # 初回登録と起動が重なっても鍵を読めるまで最大 10 分待つ
     i=0
     while [ ! -s ${tokenPath} ] && [ "$i" -lt 600 ] && [ -z "$dry" ]; do
       sleep 1
@@ -331,12 +331,6 @@ let
   '';
 in
 {
-  sops.secrets.quartetto_relay_token_m1 = {
-    owner = username;
-    group = "users";
-    mode = "0400";
-  };
-
   # 引き継いだ後も Hub と Console のデプロイとスモークを w1 で行えるよう、m1 と同じ鍵を置く
   sops.secrets.cloudflare_api_token = {
     owner = username;

@@ -5,19 +5,15 @@
 {
   config,
   quartettoRelayAgent,
+  quartettoQtConnection,
   ...
 }:
 let
   username = config.wsl.defaultUser;
 in
 {
-  # エージェントのトークンは sops で w1 の分だけ復号する (RL-08)。
-  # 他ホストの分まで置くと漏れたときの影響が広がるため、自分の分だけにする
-  sops.secrets.quartetto_relay_token_w1 = {
-    owner = username;
-    group = "users";
-    mode = "0400";
-  };
+  # 端末の登録と失効の確認を管理用トークンを配らずに行う
+  environment.systemPackages = [ quartettoQtConnection ];
 
   # 中継エージェントを常駐させる。落ちたときも systemd が起こし直し、
   # Hub への外向き接続を保ち続ける
@@ -37,8 +33,8 @@ in
     environment = {
       QT_HUB_URL = "https://quartetto-hub.void2610.workers.dev";
       QT_RELAY_HOST = "w1";
-      # トークンはファイル経由で渡す。環境変数に平文を置かない
-      QT_RELAY_TOKEN_FILE = config.sops.secrets.quartetto_relay_token_w1.path;
+      # 端末の接続設定にある中継専用の鍵を使う
+      QT_CONNECTION_FILE = "${config.users.users.${username}.home}/.config/quartetto/connection.json";
       # WSL の sshd は 2222 番 (nixos/modules/sshd.nix)
       QT_RELAY_SSH_PORT = "2222";
     };

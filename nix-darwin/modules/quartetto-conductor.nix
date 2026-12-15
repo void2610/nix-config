@@ -1,5 +1,5 @@
 # クラウドのセッションにはバイパスのモードがないため、Conductor を m1 のローカルで常駐させる (設計正典 R-37、FIX-32)。
-# m1 (server) 専用で、sops のトークンと中継名を持つ quartetto-relay.nix が前提。
+# m1 (server) 専用で、接続先と中継名を持つ quartetto-relay.nix が前提。
 {
   config,
   lib,
@@ -13,11 +13,13 @@ let
   relay = config.quartetto.relay;
   # Conductor の作業フォルダ。CM-04 で quartetto のセッションだけ mod が有効になる
   repoDir = "${homeDir}/Documents/GitHub/quartetto";
-  # Hub への認証は中継エージェントと同じ自ホストのトークンを使い、新しい秘密を増やさない (FIX-32 (2))
-  tokenPath = config.sops.secrets."quartetto_relay_token_${relay.host}".path;
+  # 中継の鍵を失効させても Conductor が Hub に接続できるようにする
+  tokenPath = "${homeDir}/.config/quartetto/keys/hub";
   logPath = "${homeDir}/Library/Logs/quartetto-conductor.log";
   # remote-control がフォルダごとに最後のセッションを記録する場所 (~/.claude/projects/<パスの / を - にしたもの>)
-  bridgePointer = "${homeDir}/.claude/projects/${builtins.replaceStrings [ "/" ] [ "-" ] repoDir}/bridge-pointer.json";
+  bridgePointer = "${homeDir}/.claude/projects/${
+    builtins.replaceStrings [ "/" ] [ "-" ] repoDir
+  }/bridge-pointer.json";
   # つなぎ直しを試したセッションと、続けて失敗した回数と、試した時刻
   resumeState = "${homeDir}/.local/share/quartetto/conductor-resume";
   # 見張りが前回までの止まりの回数・起動し直した時刻・出した知らせを持つ場所
@@ -551,7 +553,7 @@ let
       exit 0
     fi
 
-    # 再起動の直後は sops-nix がまだトークンを置いていないことがあるため、最大 10 分待つ (FIX-28 と同じ)
+    # 初回登録とログインが重なっても鍵を読めるまで最大 10 分待つ
     i=0
     while [ ! -s ${tokenPath} ] && [ "$i" -lt 600 ]; do
       /bin/sleep 1
@@ -746,7 +748,7 @@ in
       # 人間と対話しない見張りなので、バックグラウンド扱いの資源制限でよい
       ProcessType = "Background";
       EnvironmentVariables = {
-        # Conductor と同じ Hub に、中継エージェントと同じ自ホストのトークンで知らせる
+        # 中継とは独立して Conductor と同じ接続先と通知権限を使う
         HOME = homeDir;
         QT_HUB_URL = relay.hubUrl;
         QT_HUB_TOKEN_FILE = tokenPath;
