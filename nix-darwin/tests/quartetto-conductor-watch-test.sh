@@ -19,6 +19,7 @@ echo "$*" >> "$QT_TEST_DIR/calls"
 case $1 in
   print)
     grep -qx "${2##*/}" "$QT_TEST_DIR/loaded" || exit 1
+    if [ "${2##*/}" = io.quartetto.apply-nix ]; then echo "pid = 300"; fi
     # 本体の pid は、pid ファイルがある場面だけ返す
     if [ "${2##*/}" = org.nixos.quartetto-conductor ] && [ -f "$QT_TEST_DIR/pid" ]; then
       echo "pid = $(cat "$QT_TEST_DIR/pid")"
@@ -294,5 +295,16 @@ run_minutes $((start + 180)) 1 3
 cat "$work/timeline"
 check "本体が戻れば残っていた予約で kickstart する" \
   "[ \"\$(grep kickstart '$work/timeline' | awk '{print \$1}' | tr '\n' ' ')\" = '3分: ' ] && [ ! -e '$work/restart-request.json' ]"
+
+echo "== 13. Nix の適用中に本体と監視の登録が外れる =="
+reset_scene
+echo io.quartetto.apply-nix > "$work/loaded"
+run_minutes "$start" 6
+check "Nix の適用が済むまで Conductor の起動を待つ" \
+  "[ ! -s '$work/timeline' ] && grep -q 'nix-config を当てている間は動きません' '$work/out'"
+: > "$work/loaded"
+run_minutes $((start + 420)) 6 7
+check "適用後は監視と本体の登録を復旧する" \
+  "grep -q 'bootstrap .*quartetto-conductor-claude-watch.plist' '$work/timeline' && grep -q 'bootstrap .*quartetto-conductor.plist' '$work/timeline'"
 
 exit "$fail"

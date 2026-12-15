@@ -299,7 +299,7 @@ let
 
     # 当てている間は Conductor が下ろされ起動し直されるため、当て終わりを起動とみなして待つ
     applying=""
-    [ -n "$(pid_of "gui/$uid/com.void2610.qt-apply-nix")" ] && applying=1
+    [ -n "$(pid_of "gui/$uid/io.quartetto.apply-nix")" ] && applying=1
     if [ -n "$applying" ] && [ -z "$was_applying" ]; then log "見張り: nix-config を当てている間は動きません"; fi
     # 当てている間は nix-darwin が下ろして読み込み直すため、外れていても触らない
     [ -z "$applying" ] && ensure_loaded org.nixos.quartetto-conductor-claude-watch
