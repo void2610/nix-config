@@ -80,6 +80,8 @@ let
         # 依頼と実行の契約を一致させるため同じ版から両方を取る
         quartettoQtRequest = quartetto.packages.${system}.qt-request;
         quartettoQtRunner = quartetto.packages.${system}.qt-runner;
+        # Hub と同じ通知形式を読む監視を、Runner と同じリビジョンで配る
+        quartettoQtMonitor = quartetto.packages.${system}.qt-monitor;
         # quartetto の flake が出す qt-gui-run (FIX-27)。モジュールから使う
         quartettoQtGuiRun = quartetto.packages.${system}.qt-gui-run;
         # quartetto の flake が出す qt-relay (FIX-32)。m1 の Conductor が m5 への ssh に使う

@@ -9,7 +9,17 @@ nix eval --json "$repo#darwinConfigurations" --apply '
     agents = name: hosts.${name}.config.launchd.user.agents;
     relay = name: (agents name).quartetto-relay-agent.serviceConfig.EnvironmentVariables;
     conductor = name: (agents "server").${name}.serviceConfig.EnvironmentVariables;
+    monitor = (agents "server").quartetto-monitor.serviceConfig;
+    env = monitor.EnvironmentVariables;
   in
+    # Claude が停止中でも、監視は書類フォルダの外から単独で起動できること。
+    assert builtins.all (name: !(agents name ? quartetto-monitor)) [ "game" "work" ];
+    assert builtins.map builtins.baseNameOf monitor.ProgramArguments == [ "qt-monitor" ];
+    assert monitor.WorkingDirectory == env.HOME && monitor.RunAtLoad && monitor.KeepAlive;
+    assert monitor.ThrottleInterval >= 10 && monitor.ExitTimeOut >= 30;
+    assert env.QT_RELAY_HOST == "m1" && env.QT_HUB_URL == (relay "server").QT_HUB_URL;
+    assert env.QT_CONNECTION_FILE == (relay "server").QT_CONNECTION_FILE;
+    assert builtins.all (key: builtins.match ".*TOKEN.*" key == null) (builtins.attrNames env);
     assert !(agents "work" ? quartetto-relay-agent);
     assert builtins.all (name:
       let env = relay name;
