@@ -41,6 +41,14 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m5"; }
+        # CLI はこの Mac で動かし、Muse の操作だけはログイン済みの m1 に送る
+        ../modules/quartetto-runner.nix
+        {
+          quartetto.runner.muse = {
+            host = "m1";
+            sshHost = "m1server";
+          };
+        }
         # 書類フォルダの許可が CLI の版ごとに聞き直されないよう、版を含まない決まったパスに claude と agy を置く
         homebrewCliFixedPath
         # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
