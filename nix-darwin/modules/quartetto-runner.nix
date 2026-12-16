@@ -36,7 +36,11 @@ in
 
     # GUI と CLI の認証をログインした本人のセッションで利用する
     launchd.user.agents.quartetto-runner.serviceConfig = {
-      ProgramArguments = [ "${quartettoQtRunner}/bin/qt-runner" ];
+      # このユーザーの権限で調べた作業先と Console の実行許可を割り当て条件にする
+      ProgramArguments = [
+        "${quartettoQtRunner}/bin/qt-runner"
+        "--managed"
+      ];
       RunAtLoad = true;
       KeepAlive = true;
       ThrottleInterval = 15;

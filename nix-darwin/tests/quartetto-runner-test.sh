@@ -2,7 +2,7 @@
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 
-# 実行ホストを一つに絞り、Runner の終了を実行中の Worker に伝播させない
+# 端末用のインストーラーが管理する Runner と重ならず、再起動で担当中の Worker を止めない
 nix eval --json "$repo#darwinConfigurations" --apply '
   hosts:
   let
@@ -11,7 +11,7 @@ nix eval --json "$repo#darwinConfigurations" --apply '
     env = runner.EnvironmentVariables;
   in
     assert builtins.all (name: !(agents name ? quartetto-runner)) [ "server" "work" ];
-    assert builtins.map builtins.baseNameOf runner.ProgramArguments == [ "qt-runner" ];
+    assert builtins.map builtins.baseNameOf runner.ProgramArguments == [ "qt-runner" "--managed" ];
     assert runner.RunAtLoad && runner.KeepAlive && runner.AbandonProcessGroup;
     assert runner.ThrottleInterval >= 10 && runner.ExitTimeOut >= 30;
     assert env.QT_RELAY_HOST == "m5" && env.QT_MUSE_CONTROL_HOST == "m1";
