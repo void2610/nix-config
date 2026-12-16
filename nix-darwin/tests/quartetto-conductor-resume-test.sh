@@ -13,6 +13,11 @@ script=$(grep -o '/nix/store/[^ ]*-quartetto-conductor-resume-check\.sh' "$start
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
+# 実際の起動場所と履歴のパスがずれると再接続できない。
+checkout=$(sed -n 's/^ *cd \(.*\) || exit 1$/\1/p' "$start_script")
+[[ $checkout == /Users/*/src/quartetto ]]
+grep -Fq "/.claude/projects/${checkout//\//-}/bridge-pointer.json" "$script"
+
 # 前の remote-control が動いている場面を作るため、ps は印ファイルがあるときだけ返す
 cat > "$work/ps" <<'STUB'
 #!/usr/bin/env bash

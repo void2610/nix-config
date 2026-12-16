@@ -11,8 +11,8 @@ let
   username = config.system.primaryUser;
   homeDir = config.users.users.${username}.home;
   relay = config.quartetto.relay;
-  # Conductor の作業フォルダ。CM-04 で quartetto のセッションだけ mod が有効になる
-  repoDir = "${homeDir}/Documents/GitHub/quartetto";
+  # 書類フォルダの許可に依存せず、LaunchAgent と SSH が同じクローンと会話履歴を参照するため。
+  repoDir = "${homeDir}/src/quartetto";
   # 中継の鍵を失効させても Conductor が Hub に接続できるようにする
   tokenPath = "${homeDir}/.config/quartetto/keys/hub";
   logPath = "${homeDir}/Library/Logs/quartetto-conductor.log";
@@ -541,8 +541,6 @@ let
     save
   '';
 
-  # ~/Documents に触るのは macOS の /bin/bash にする。書類フォルダの保護は実行ファイルごとに許可を見るため、
-  # 同じ形 (/bin/bash で cd してから claude を exec) で動いている claude-local の LaunchAgent に合わせる
   startScript = pkgs.writeText "quartetto-conductor-start.sh" ''
     log() { echo "$(/bin/date '+%Y-%m-%dT%H:%M:%S%z') $*"; }
 
@@ -647,7 +645,7 @@ let
       *) sid=$resume ;;
     esac
 
-    # bash 自身は書類フォルダの中身を読めない (LaunchAgent で ls が Operation not permitted) ため、cd は claude に置き換わる直前に行う
+    # remote-control はカレントディレクトリを会話履歴の識別に使う。
     cd ${repoDir} || exit 1
     if [ -n "$sid" ]; then
       log "前回のセッションにつなぎ直します"
