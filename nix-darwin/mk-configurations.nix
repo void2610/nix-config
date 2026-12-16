@@ -82,6 +82,7 @@ let
         quartettoQtRunner = quartetto.packages.${system}.qt-runner;
         # Hub と同じ通知形式を読む監視を、Runner と同じリビジョンで配る
         quartettoQtMonitor = quartetto.packages.${system}.qt-monitor;
+        quartettoQtMuse = quartetto.packages.${system}.qt-muse;
         # quartetto の flake が出す qt-gui-run (FIX-27)。モジュールから使う
         quartettoQtGuiRun = quartetto.packages.${system}.qt-gui-run;
         # quartetto の flake が出す qt-relay (FIX-32)。m1 の Conductor が m5 への ssh に使う
