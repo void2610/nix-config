@@ -188,6 +188,11 @@ let
       or (throw "homebrew.nix: 未知の profile \"${profile}\" です (有効: ${toString (builtins.attrNames profiles)})");
 in
 {
+  # Homebrew の PATH を対話シェル (/etc/zshrc) だけでなく全部のシェル (/etc/zshenv) で前に出す。非対話のシェル (エディタやエージェントが起こすコマンド・フック) で python3 などが /usr/bin の古い版になるため
+  programs.zsh.shellInit = ''
+    eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)"
+  '';
+
   homebrew = {
     enable = true;
 
