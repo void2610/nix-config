@@ -191,6 +191,8 @@ in
     # Homebrew の宣言状態を再適用するたびに更新確認も走らせ、
     # brew 管理パッケージだけ古いまま残る運用ズレを防ぐため有効にする。
     onActivation.upgrade = true;
+    # upgrade の前に formula の API を取り直す。古い API のままだと依存先 (ffmpeg) だけが上がり、それに合わせて作り直された依存元 (opencv@4) が上がらず壊れる
+    onActivation.autoUpdate = true;
     # Homebrew の自動更新はログイン時などに勝手に走らせず、
     # darwin-rebuild のタイミングに更新契機を寄せて挙動を読みやすくする。
     global.autoUpdate = false;
