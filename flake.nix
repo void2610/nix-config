@@ -17,11 +17,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # brew-src は 6.0.15 以上必須: cask が Homebrew 6 系 DSL (command_wrapper 等) を使うため 5.1 系では bundle が失敗する
+    # brew-src は 7.0.21 以上必須: formula の API が Homebrew 7 系 DSL (bottle の manifest_sha256) を使うため 6 系では install が失敗する
     nix-homebrew = {
       url = "github:zhaofengli/nix-homebrew";
       inputs.brew-src = {
-        url = "github:Homebrew/brew/6.0.15";
+        url = "github:Homebrew/brew/7.0.21";
         flake = false;
       };
     };
