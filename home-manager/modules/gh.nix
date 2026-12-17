@@ -15,6 +15,7 @@
     extensions = [
       pkgs.gh-stack
       pkgs.gh-dash
+      (import ../../pkgs/gh-pr-artifact.nix { inherit pkgs; })
     ];
   };
 }
