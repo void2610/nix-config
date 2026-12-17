@@ -96,6 +96,12 @@ let
     "lcov"
     "tracy"
     "apache-arrow"
+    # polaris の scripts/setup_libraries.sh が入れるもの。宣言に無いと activation の zap で消え、cpolaris の configure が落ちる
+    "ffmpeg"
+    "octomap"
+    "utf8cpp"
+    "libserialport"
+    "libomp"
     # Taskfile の `task pylint` が呼ぶ Python 静的解析。CI と同じ検査をローカルで再現するために必要
     "pyright"
     "ruff"
