@@ -6,6 +6,7 @@
   sops-nix,
   nix-openclaw,
   quartetto,
+  quartetto-runner,
   commonNixpkgsConfig,
   commonOverlays,
 }:
@@ -79,7 +80,9 @@ let
         quartettoQtConnection = quartetto.packages.${system}.qt-connection;
         # 依頼と実行の契約を一致させるため同じ版から両方を取る
         quartettoQtRequest = quartetto.packages.${system}.qt-request;
-        quartettoQtRunner = quartetto.packages.${system}.qt-runner;
+        # m5 だけが停滞観測に対応した Runner を必要とするため、他の構成は共通版を維持する。
+        quartettoQtRunner =
+          (if configName == "game" then quartetto-runner else quartetto).packages.${system}.qt-runner;
         # Hub と同じ通知形式を読む監視を、Runner と同じリビジョンで配る
         quartettoQtMonitor = quartetto.packages.${system}.qt-monitor;
         quartettoQtMuse = quartetto.packages.${system}.qt-muse;

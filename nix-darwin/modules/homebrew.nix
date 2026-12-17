@@ -6,11 +6,9 @@
 }:
 let
   commonBrews = [
-    # macOS には GNU coreutils の timeout が無いため、単体実装を入れる
     "aisk/tap/timeout"
     "bat"
     "biome"
-    # Claude Code の channel プラグイン (Discord 等) の MCP サーバーが Bun で動くため
     "bun"
     "eza"
     "ninja"
@@ -43,7 +41,6 @@ let
   ];
 
   commonCasks = [
-    # Google Pro プランの Gemini を Antigravity CLI (agy) から使うため。quartetto の Worker もこれを呼ぶ
     "antigravity-cli"
     "battery"
     "bitwarden"
@@ -85,7 +82,6 @@ let
     "vulkan-loader"
     "vulkan-headers"
     "molten-vk"
-    # polaris の rl の物理 (MuJoCo-MLX-Cpp の MKX) が実行時に glslangValidator でシェーダをコンパイルするため
     "glslang"
     "glfw"
     "glew"
@@ -98,13 +94,11 @@ let
     "lcov"
     "tracy"
     "apache-arrow"
-    # polaris の scripts/setup_libraries.sh が入れるもの。宣言に無いと activation の zap で消え、cpolaris の configure が落ちる
     "ffmpeg"
     "octomap"
     "utf8cpp"
     "libserialport"
     "libomp"
-    # Taskfile の `task pylint` が呼ぶ Python 静的解析。CI と同じ検査をローカルで再現するために必要
     "pyright"
     "ruff"
   ];

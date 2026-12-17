@@ -44,6 +44,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # m5 の停滞観測だけを更新できるよう、Runner の入力を他の Quartetto ツールから分離する。
+    quartetto-runner = {
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=22708f6699c739a0ae18be017e3439a173f375c9";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # NixOS-WSL: Windows 機 (w1) の WSL2 を NixOS として宣言的に管理するためのモジュール。
     # Ubuntu + standalone home-manager ではシステム側 (sshd・ユーザー・sops) を宣言できないため NixOS にする
     nixos-wsl = {
@@ -62,6 +68,7 @@
       sops-nix,
       nix-openclaw,
       quartetto,
+      quartetto-runner,
       nixos-wsl,
     }:
     let
@@ -102,6 +109,7 @@
           sops-nix
           nix-openclaw
           quartetto
+          quartetto-runner
           commonNixpkgsConfig
           commonOverlays
           ;
