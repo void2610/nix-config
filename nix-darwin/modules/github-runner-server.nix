@@ -75,6 +75,8 @@ let
         "macos"
         "apple-silicon"
         "m1server-pool"
+        # Unity の CI は OS を問わず self-hosted と unity で拾う。w1 が止まっても m1 で回るようにする
+        "unity"
       ];
 
       # checkout 先と workflow の作業領域を runner ごとに固定する。
@@ -168,6 +170,8 @@ in
         # Background だと E コアに押し込まれ CI が遅くなるので、コアは制限せず nice で譲らせる。
         Nice = 10;
       };
+      # Unity は WebGL の音声を AAC にするとき afconvert を名前で呼び、見つからないと音声を黙って取り込み損ねる
+      value.path = lib.mkAfter [ "/usr/bin" ];
     }) runnerNames
   );
 

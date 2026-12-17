@@ -5,6 +5,7 @@
   config,
   lib,
   quartettoRelayAgent,
+  quartettoQtConnection,
   quartettoQtGuiRun,
   ...
 }:
@@ -12,8 +13,6 @@ let
   username = config.system.primaryUser;
   homeDir = config.users.users.${username}.home;
   relay = config.quartetto.relay;
-  # トークンの sops キーはホストごとに分かれる (common.yaml の quartetto_relay_token_m1 / _m5)
-  tokenSecret = "quartetto_relay_token_${relay.host}";
 in
 {
   options.quartetto.relay = {
@@ -84,42 +83,23 @@ in
       TrustedUserCAKeys /etc/ssh/quartetto_ca.pub
     '';
 
-    # (3) エージェントのトークンは sops で自ホストの分だけ復号する (RL-08)。
-    # 相手ホストの分まで置くと漏れたときの影響が広がるため、自分の分だけにする
-    sops.secrets.${tokenSecret} = {
-      # エージェントは利用ユーザーの LaunchAgent で動くため、そのユーザーが読めるようにする
-      owner = username;
-      # トークンは Hub への接続鍵なので、他ユーザーから読めないようにする
-      mode = "600";
-    };
+    # (3) 端末の登録と失効の確認を管理用トークンを配らずに行う
+    environment.systemPackages = [ quartettoQtConnection ];
 
     # (4) 中継エージェントをログイン時に常駐させる (RL-01)。
     # 落ちたときも launchd が起こし直し、Hub への外向き接続を保ち続ける
     launchd.user.agents.quartetto-relay-agent = {
       serviceConfig = {
-        # 本体は quartetto の flake が出す実行ファイル (RL-10)。
-        # FIX-28: 再起動の直後は sops-nix がまだトークンを置いていないことが
-        # あるため、起動スクリプトでも最大 10 分待ってから本体を起動する
-        # (本体側でも待つが、launchd の再起動の繰り返しを避けるため二重に備える)
-        ProgramArguments = [
-          "/bin/sh"
-          "-c"
-          ''
-            i=0
-            while [ ! -e ${config.sops.secrets.${tokenSecret}.path} ] && [ "$i" -lt 600 ]; do
-              /bin/sleep 1
-              i=$((i+1))
-            done
-            exec ${quartettoRelayAgent}/bin/quartetto-relay-agent
-          ''
-        ];
+        # 設定ファイルの準備中に再起動を繰り返さないよう間隔を空ける
+        ProgramArguments = [ "${quartettoRelayAgent}/bin/quartetto-relay-agent" ];
+        ThrottleInterval = 15;
         RunAtLoad = true;
         KeepAlive = true;
         EnvironmentVariables = {
           QT_HUB_URL = relay.hubUrl;
           QT_RELAY_HOST = relay.host;
-          # トークンはファイル経由で渡す (FIX-15)。環境変数に平文を置かない
-          QT_RELAY_TOKEN_FILE = config.sops.secrets.${tokenSecret}.path;
+          # 端末の接続設定にある中継専用の鍵を使う
+          QT_CONNECTION_FILE = "${homeDir}/.config/quartetto/connection.json";
         };
         StandardOutPath = "${homeDir}/Library/Logs/quartetto-relay-agent.log";
         StandardErrorPath = "${homeDir}/Library/Logs/quartetto-relay-agent.log";

@@ -1,0 +1,5 @@
+# 改行は全ファイル LF に固定する。
+# Windows の Git は既定 (core.autocrlf=true) で CRLF に変えて取り出すが、w1 では WSL の NixOS がこの clone (/mnt/c 経由) を
+# そのまま flake として読むため、.nix 内のシェル断片に \r が混じりビルドが "$'\r': command not found" で落ちる。
+# Windows 側で使う .ps1 / .psd1 も PowerShell 7 は LF で問題なく読める
+* text=auto eol=lf

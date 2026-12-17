@@ -1,5 +1,26 @@
 # 全ホストの定義。差分（ホスト名・ユーザー名・profile・追加モジュール）のみを記述する。
 let
+  # 書類フォルダの許可が CLI の版ごとに聞き直されないよう、版を含まない決まったパスへ写す CLI の一覧。
+  # 入っていない CLI は写さずにログへ 1 行書いて終わるため、入れる台が限られる CLI も同じ一覧に載せる
+  homebrewCliFixedPath = import ../modules/homebrew-cli-fixed-path.nix [
+    {
+      # Claude Code 本体。brewBinary のリンク先がそのまま本体のため wrapper ではない
+      name = "claude-code";
+      binary = "claude";
+      brewBinary = "/opt/homebrew/bin/claude";
+      caskDir = "/opt/homebrew/Caskroom/claude-code@latest";
+      wrapper = false;
+    }
+    {
+      # Antigravity CLI。brewBinary のリンク先は本体を exec するラッパーで、本体はその 2 つ上の版のフォルダにある
+      name = "antigravity-cli";
+      binary = "antigravity";
+      brewBinary = "/opt/homebrew/bin/agy";
+      caskDir = "/opt/homebrew/Caskroom/antigravity-cli";
+      wrapper = true;
+    }
+  ];
+
   # flake target 名をキーにして、実ホスト名や利用 profile をまとめる。
   hosts = {
     game = {
@@ -20,6 +41,18 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m5"; }
+        # CLI はこの Mac で動かし、Muse の操作だけはログイン済みの m1 に送る
+        ../modules/quartetto-runner.nix
+        {
+          quartetto.runner.muse = {
+            host = "m1";
+            sshHost = "m1server";
+          };
+        }
+        # 書類フォルダの許可が CLI の版ごとに聞き直されないよう、版を含まない決まったパスに claude と agy を置く
+        homebrewCliFixedPath
+        # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
+        ../modules/human-ssh-client.nix
         # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
         ../modules/darwin-rebuild-sudo.nix
       ];
@@ -56,8 +89,18 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m1
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m1"; }
+        # 書類フォルダの許可が CLI の版ごとに聞き直されないよう、版を含まない決まったパスに claude と agy を置く
+        homebrewCliFixedPath
+        # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
+        ../modules/human-ssh-client.nix
+        # m5 など別の Mac から m1 に鍵で入れるよう、w1 と同じ公開鍵を sshd に登録する (server 専用)
+        ../modules/human-ssh-server.nix
         # quartetto の Conductor を m1 のローカルで常駐させる (R-37、FIX-32)。中継モジュールのトークンを使う
         ../modules/quartetto-conductor.nix
+        # 会話を止めた間も Console の操作と Worker の結果を受け取る
+        ../modules/quartetto-monitor.nix
+        # w1 の Windows 本体に管理者として入る名前 (w1-win)。Conductor が UAC 無しで管理者の作業を流すのに使う
+        ../modules/w1-win-ssh.nix
         # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
         ../modules/darwin-rebuild-sudo.nix
       ];

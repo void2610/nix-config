@@ -1,4 +1,4 @@
 {
-  "test": "darwin-rebuild build --flake .#work && nix eval .#homeConfigurations.ubuntu.activationPackage.drvPath",
+  "test": "darwin-rebuild build --flake .#work && nix eval .#homeConfigurations.ubuntu.activationPackage.drvPath && nix eval .#nixosConfigurations.wsl.config.system.build.toplevel.drvPath",
   "format": "nix fmt"
 }
