@@ -50,6 +50,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # server の Muse だけを更新できるように、中継・監視・Runner と配布元の版を分ける。
+    quartetto-muse = {
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=34bfeba8a3942c4bcf0bc5c1f98b9f439ec1c415";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # NixOS-WSL: Windows 機 (w1) の WSL2 を NixOS として宣言的に管理するためのモジュール。
     # Ubuntu + standalone home-manager ではシステム側 (sshd・ユーザー・sops) を宣言できないため NixOS にする
     nixos-wsl = {
@@ -69,6 +75,7 @@
       nix-openclaw,
       quartetto,
       quartetto-runner,
+      quartetto-muse,
       nixos-wsl,
     }:
     let
@@ -110,6 +117,7 @@
           nix-openclaw
           quartetto
           quartetto-runner
+          quartetto-muse
           commonNixpkgsConfig
           commonOverlays
           ;
