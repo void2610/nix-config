@@ -44,9 +44,9 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # m5 の実行環境だけを更新できるよう、Runner の入力を他の Quartetto ツールから分離する。
+    # 既存作業を分離する Runner を m5 だけで更新できるよう、中継や監視とは別に版を固定する。
     quartetto-runner = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=ab993fbdbfcb19e8dd7e279d9fe91fbd169424b0";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=cd4b351e0d97fd243c2f7b0f9b84ee67c35c0e15";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
