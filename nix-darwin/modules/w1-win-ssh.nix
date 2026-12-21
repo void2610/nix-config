@@ -3,7 +3,7 @@
 # UAC の「はい」を押せない遠隔からでも管理者の作業を流せる (windows/apply-openssh.ps1)。
 { ... }:
 {
-  # ~/.ssh/config は sops の ssh_config で上書きされるため、quartetto-conductor.nix の中継の区画と同じく ssh の全体設定のドロップインに書く
+  # ~/.ssh/config は sops の ssh_config で上書きされるため、quartetto-relay-client.nix の中継の区画と同じく ssh の全体設定のドロップインに書く
   environment.etc."ssh/ssh_config.d/070-w1-win.conf".text = ''
     # 名前は Tailscale の w1 を指す。WSL へ入る ssh://shuya@w1:2222 には手を入れない
     Host w1-win

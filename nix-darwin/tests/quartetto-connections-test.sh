@@ -8,14 +8,21 @@ nix eval --json "$repo#darwinConfigurations" --apply '
   let
     agents = name: hosts.${name}.config.launchd.user.agents;
     relay = name: (agents name).quartetto-relay-agent.serviceConfig.EnvironmentVariables;
-    conductor = name: (agents "server").${name}.serviceConfig.EnvironmentVariables;
+    jobs = name: builtins.filter (x: builtins.match "quartetto-.*" x != null)
+      (builtins.attrNames (agents name));
     monitor = (agents "server").quartetto-monitor.serviceConfig;
     env = monitor.EnvironmentVariables;
     activation = hosts.server.config.system.activationScripts.postActivation.text;
     muse = builtins.head (builtins.split ":" env.PATH);
     link = "/bin/ln -sfn ${muse}/qt-muse ${env.HOME}/.local/bin/qt-muse";
   in
-    # Claude が停止中でも、監視は書類フォルダの外から単独で起動できること。
+    # 各端末の担当分と Worker プラグインの更新だけをログイン時に実行する。
+    assert jobs "server" == [ "quartetto-monitor" "quartetto-relay-agent" "quartetto-worker-plugin" ];
+    assert jobs "game" == [ "quartetto-relay-agent" "quartetto-runner" "quartetto-worker-plugin" ];
+    assert jobs "work" == [ ];
+    # ログインシェルからの SSH 中継も引き続き利用できること。
+    assert builtins.replaceStrings [ "/bin/qt-relay " ] [ "" ] activation != activation;
+    assert hosts.server.config.environment.etc ? "ssh/ssh_config.d/060-quartetto-relay.conf";
     assert builtins.all (name: !(agents name ? quartetto-monitor)) [ "game" "work" ];
     assert builtins.map builtins.baseNameOf monitor.ProgramArguments == [ "qt-monitor" ];
     assert builtins.match "/nix/store/[^:]+-quartetto-qt-muse-[^:]+/bin" muse != null;
@@ -32,19 +39,27 @@ nix eval --json "$repo#darwinConfigurations" --apply '
         && (builtins.baseNameOf env.QT_CONNECTION_FILE == "connection.json")
         && !(env ? QT_RELAY_TOKEN_FILE)
     ) [ "game" "server" ];
-    assert builtins.all (name: builtins.baseNameOf (conductor name).QT_HUB_TOKEN_FILE == "hub")
-      [ "quartetto-conductor" "quartetto-conductor-watch" ];
     true
 '
-nix eval --json "$repo#nixosConfigurations.wsl.config.systemd" --apply '
-  systemd:
+nix eval --json "$repo#nixosConfigurations.wsl.config" --apply '
+  config:
   let
+    systemd = config.systemd;
+    user = config.wsl.defaultUser;
+    home = config.users.users.${user}.home;
     relay = systemd.services.quartetto-relay-agent.environment;
-    conductor = systemd.user.services.quartetto-conductor.environment;
+    jobs = attrs: builtins.filter (x: builtins.match "quartetto-.*" x != null)
+      (builtins.attrNames attrs);
   in
-    assert relay.QT_RELAY_HOST == "w1" && conductor.QT_RELAY_HOST == "w1";
+    # 端末側で管理する Runner と重複する常駐処理やタイマーを追加しない。
+    assert jobs systemd.user.services == [ ] && jobs systemd.user.timers == [ ];
+    assert jobs systemd.services == [ "quartetto-relay-agent" ];
+    assert relay.QT_RELAY_HOST == "w1";
+    # ユーザーの SSH からは引き続き中継先に接続でき、配信用の鍵は本人だけが読める。
+    assert builtins.elem "${home}/.ssh/quartetto/config" config.home-manager.users.${user}.programs.ssh.includes;
+    assert config.sops.secrets.cloudflare_api_token.owner == user;
+    assert config.sops.secrets.cloudflare_api_token.mode == "0600";
     assert builtins.baseNameOf relay.QT_CONNECTION_FILE == "connection.json";
     assert !(relay ? QT_RELAY_TOKEN_FILE);
-    assert builtins.baseNameOf conductor.QT_HUB_TOKEN_FILE == "hub";
     true
 '

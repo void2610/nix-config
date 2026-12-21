@@ -11,9 +11,8 @@ let
       # Quartetto の CA 証明書の principal と Mac 側 (server / game) のユーザー名を揃えるため shuya にする。
       username = "shuya";
       profile = "wsl";
-      # m1 の Conductor が止まったときの控え
+      # Runner は端末側で管理するため、システムには中継だけを常駐させる。
       extraModules = [
-        ../modules/quartetto-conductor.nix
         ../modules/quartetto-relay.nix
       ];
     };

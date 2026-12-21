@@ -70,9 +70,9 @@ in
         mode = "600";
       };
 
-      # Hub と Console のデプロイは m1 の Conductor が wrangler で行うため、server にだけ配る (設計正典 6.11)
+      # Hub と Console の配信に使うため、Mac では server にだけ配る。
       cloudflare_api_token = {
-        # Conductor は利用ユーザーの LaunchAgent で動くので、そのユーザーが読めるようにする
+        # wrangler を実行する利用ユーザーだけが読めるようにする。
         owner = username;
         # Workers と D1 を書き換えられる鍵なので、他ユーザーから読めないようにする
         mode = "600";

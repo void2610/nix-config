@@ -38,21 +38,21 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # quartetto: SSH 中継エージェントの配布 (RL-10)。非公開リポジトリのため git+ssh で取る
+    # 中継・端末登録・監視は Hub と同じ接続形式が必要なため同じ版から配る。
     quartetto = {
       url = "git+ssh://git@github.com/void2610/quartetto.git";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # m5 の停滞観測だけを更新できるよう、Runner の入力を他の Quartetto ツールから分離する。
+    # m5 の実行環境だけを更新できるよう、Runner の入力を他の Quartetto ツールから分離する。
     quartetto-runner = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=22708f6699c739a0ae18be017e3439a173f375c9";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=ab993fbdbfcb19e8dd7e279d9fe91fbd169424b0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     # server の Muse だけを更新できるように、中継・監視・Runner と配布元の版を分ける。
     quartetto-muse = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=34bfeba8a3942c4bcf0bc5c1f98b9f439ec1c415";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=ab993fbdbfcb19e8dd7e279d9fe91fbd169424b0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

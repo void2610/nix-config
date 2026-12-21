@@ -52,7 +52,7 @@ let
     nixpkgs.lib.nixosSystem {
       specialArgs = {
         profile = cfg.profile;
-        # 控えの Conductor が m5 への ssh の ProxyCommand に使う (RL-07)
+        # w1 の SSH から他の端末への中継を呼べるようにする。
         quartettoQtRelay = quartetto.packages.${cfg.system}.qt-relay;
         # quartetto の flake が出す中継エージェント (RL-10)。モジュールから使う
         quartettoRelayAgent = quartetto.packages.${cfg.system}.relay-agent;

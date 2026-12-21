@@ -1,5 +1,5 @@
 # WSL (NixOS) を起こし続けるための常駐スクリプト。タスクスケジューラがログオン時に起動する。
-# WSL は使われていないと止まり、Windows の起動直後も自動では立ち上がらない。止まっていると Conductor の SSH が WSL の sshd に届かない
+# WSL は使われていないと止まり、Windows の起動直後も自動では立ち上がらない。止まっていると Quartetto の SSH 中継 が WSL の sshd に届かない
 . (Join-Path $PSScriptRoot '..\lib.ps1')
 $cfg = Get-HostConfig
 $log = 'wsl-keepalive'

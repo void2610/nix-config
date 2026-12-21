@@ -79,9 +79,7 @@ let
         quartettoRelayAgent = quartetto.packages.${system}.relay-agent;
         # 端末で鍵を引き換える CLI は中継と同じ版にそろえる
         quartettoQtConnection = quartetto.packages.${system}.qt-connection;
-        # 依頼と実行の契約を一致させるため同じ版から両方を取る
-        quartettoQtRequest = quartetto.packages.${system}.qt-request;
-        # m5 だけが停滞観測に対応した Runner を必要とするため、他の構成は共通版を維持する。
+        # m5 は接続形式を保ったまま Runner を個別に更新できるようにする。
         quartettoQtRunner =
           (if configName == "game" then quartetto-runner else quartetto).packages.${system}.qt-runner;
         # Hub と同じ通知形式を読む監視を、Runner と同じリビジョンで配る
@@ -91,7 +89,7 @@ let
           (if configName == "server" then quartetto-muse else quartetto).packages.${system}.qt-muse;
         # quartetto の flake が出す qt-gui-run (FIX-27)。モジュールから使う
         quartettoQtGuiRun = quartetto.packages.${system}.qt-gui-run;
-        # quartetto の flake が出す qt-relay (FIX-32)。m1 の Conductor が m5 への ssh に使う
+        # m1 から中継先への SSH で ProxyCommand を利用できるようにする。
         quartettoQtRelay = quartetto.packages.${system}.qt-relay;
       };
       modules = [

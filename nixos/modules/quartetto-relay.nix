@@ -1,19 +1,35 @@
 # quartetto の SSH 中継エージェントを w1 (NixOS-WSL) で常駐させるモジュール。
 # 手本は Mac の nix-darwin/modules/quartetto-relay.nix で、常駐の仕組みだけを
-# launchd から systemd に置き換える。Conductor の起こし直し・停止 (launchctl) は
-# Linux には足さない (エージェント自身が Linux では断る)。
+# launchd から systemd に置き換える。
 {
   config,
   quartettoRelayAgent,
   quartettoQtConnection,
+  quartettoQtRelay,
   ...
 }:
 let
   username = config.wsl.defaultUser;
+  homeDir = config.users.users.${username}.home;
+  # WSL では Windows のマウントを経由せず、ローカルのビルドを参照する。
+  repoDir = "${homeDir}/Documents/GitHub/quartetto";
 in
 {
-  # 端末の登録と失効の確認を管理用トークンを配らずに行う
-  environment.systemPackages = [ quartettoQtConnection ];
+  # WSL から端末を登録し、SSH の ProxyCommand で他の端末にも接続できるようにする。
+  environment.systemPackages = [
+    quartettoQtConnection
+    quartettoQtRelay
+  ];
+
+  # NixOS の SSH は ssh_config.d を読まないので、利用ユーザーの設定から参照する。
+  home-manager.users.${username} =
+    { config, ... }:
+    {
+      programs.ssh.includes = [ "${homeDir}/.ssh/quartetto/config" ];
+      # qt-muse は clone の build 物を直接指し、pull と build だけで新しい版に替わるようにする
+      home.file.".local/bin/qt-muse".source =
+        config.lib.file.mkOutOfStoreSymlink "${repoDir}/tools/qt-muse/dist/cli.js";
+    };
 
   # 中継エージェントを常駐させる。落ちたときも systemd が起こし直し、
   # Hub への外向き接続を保ち続ける

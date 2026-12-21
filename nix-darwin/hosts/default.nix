@@ -53,7 +53,7 @@ let
         homebrewCliFixedPath
         # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
         ../modules/human-ssh-client.nix
-        # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
+        # リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
         ../modules/darwin-rebuild-sudo.nix
       ];
     };
@@ -95,13 +95,13 @@ let
         ../modules/human-ssh-client.nix
         # m5 など別の Mac から m1 に鍵で入れるよう、w1 と同じ公開鍵を sshd に登録する (server 専用)
         ../modules/human-ssh-server.nix
-        # quartetto の Conductor を m1 のローカルで常駐させる (R-37、FIX-32)。中継モジュールのトークンを使う
-        ../modules/quartetto-conductor.nix
-        # 会話を止めた間も Console の操作と Worker の結果を受け取る
+        # SSH からも中継を呼べるよう、server のクライアント設定を独立させる。
+        ../modules/quartetto-relay-client.nix
+        # MCP クライアントの接続状態によらず、リソースの使用量と停滞を観測する。
         ../modules/quartetto-monitor.nix
-        # w1 の Windows 本体に管理者として入る名前 (w1-win)。Conductor が UAC 無しで管理者の作業を流すのに使う
+        # w1 の Windows 本体に管理者として入る名前 (w1-win)。管理作業中に UAC の画面で止まらないようにする
         ../modules/w1-win-ssh.nix
-        # Conductor が nix-config の反映を人間の手なしで行えるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
+        # リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
         ../modules/darwin-rebuild-sudo.nix
       ];
     };

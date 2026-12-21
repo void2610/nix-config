@@ -4,7 +4,7 @@ let
 in
 {
   services.openssh = {
-    # Conductor (Quartetto) が SSH で WSL に入って Worker を起動するため、WSL 内に sshd を常駐させる。
+    # Quartetto の SSH 中継が WSL に接続できるよう、sshd を常駐させる。
     enable = true;
     # WSL は mirrored networking で Windows とポートを共有する。Windows 側の 22 番 (OpenSSH Server) と衝突させないよう 2222 にする。
     # Windows 側の Hyper-V ファイアウォールも同じ番号で開けている (windows/host.psd1 の Wsl.SshPort)。

@@ -76,7 +76,7 @@ GUI が要るものはサービス (Session 0) では動かないので、すべ
 
 | タスク | スクリプト | 役割 |
 |---|---|---|
-| `winhost-wsl-keepalive` | `tasks/wsl-keepalive.ps1` | WSL を起こし続ける。止まると Conductor の SSH が届かない |
+| `winhost-wsl-keepalive` | `tasks/wsl-keepalive.ps1` | WSL を起こし続ける。止まると Quartetto の SSH 中継 が届かない |
 | `winhost-unity-editor` | `tasks/unity-editor.ps1` | Editor をプロジェクトを開いた状態で常駐させ、落ちたら開き直す |
 | `winhost-dialog-watcher` | `tasks/dialog-watcher.ps1` | Unity / Hub の確認ダイアログを `dialog-rules.psd1` に従って閉じる |
 | `winhost-actions-runner` | `tasks/actions-runner.ps1` | ランナーごとに子を起こして `run.cmd` を同時に回す。Editor より後に起こし、Licensing Client を先に立てさせる |

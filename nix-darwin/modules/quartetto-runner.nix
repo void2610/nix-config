@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  quartettoQtRequest,
   quartettoQtRunner,
   ...
 }:
@@ -28,11 +27,8 @@ in
   };
 
   config = {
-    # 常駐プロセスと手元の CLI で同じ起動形式を使う
-    environment.systemPackages = [
-      quartettoQtRequest
-      quartettoQtRunner
-    ];
+    # MCP からの依頼を受ける常駐版と手元で状態を確認する版をそろえる。
+    environment.systemPackages = [ quartettoQtRunner ];
 
     # GUI と CLI の認証をログインした本人のセッションで利用する
     launchd.user.agents.quartetto-runner.serviceConfig = {

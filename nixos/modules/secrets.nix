@@ -12,6 +12,12 @@ in
     defaultSopsFormat = "yaml";
 
     secrets = {
+      # w1 で Hub と Console を配信するユーザーだけに Workers と D1 の更新を許す。
+      cloudflare_api_token = {
+        owner = username;
+        mode = "0600";
+      };
+
       # GitHub への SSH 鍵。非公開の quartetto や dotfiles の取得、push に使う。
       # ssh_config は Mac 向けの記述 (UseKeychain など) を含みうるため配らず、Linux 側は home-linux/profiles/wsl.nix で書く
       ssh_id_github_rsa = {

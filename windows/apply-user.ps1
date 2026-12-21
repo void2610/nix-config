@@ -23,7 +23,7 @@ foreach ($d in @($cfg.Unity.EditorRoot) + @($runners.Dir) + @(Split-Path $cfg.Ws
 }
 
 # 2. .wslconfig: mirrored networking で WSL から Windows 側の localhost (Unity の uloop / MCP) に届くようにし、
-# 放置で VM が止まって Conductor の SSH が通らなくなるのを防ぎ、Unity と RAM を分け合うよう上限を付ける
+# 放置で VM が止まって Quartetto の SSH 中継 が通らなくなるのを防ぎ、Unity と RAM を分け合うよう上限を付ける
 $wslconfig = @"
 # windows/apply-user.ps1 が host.psd1 から生成する。手で直さず host.psd1 を直して流し直す
 [wsl2]
@@ -220,7 +220,7 @@ Write-WinhostLog $log "deploy: copied $($deployFiles.Count) files to $deploy"
 $pwsh = (Get-Command pwsh).Source
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $tasks = @(
-  # WSL を常に起こしておく。止まっていると Conductor が SSH で入れない
+  # WSL を常に起こしておく。止まっていると SSH 中継で接続できない
   @{ Name = 'winhost-wsl-keepalive'; Script = 'wsl-keepalive.ps1'; Delay = 'PT10S' }
   # Unity Editor をプロジェクトを開いた状態で常駐させる。Worker は uloop でこれを操作する
   @{ Name = 'winhost-unity-editor'; Script = 'unity-editor.ps1'; Delay = 'PT30S' }

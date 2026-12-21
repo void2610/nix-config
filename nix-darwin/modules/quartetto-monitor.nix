@@ -21,7 +21,7 @@ in
     fi
   '';
 
-  # 会話を停止する操作で監視や未配信の通知まで止めない。
+  # MCP クライアントが未接続でも使用量の観測と通知を続ける。
   launchd.user.agents.quartetto-monitor.serviceConfig = {
     ProgramArguments = [ "${quartettoQtMonitor}/bin/qt-monitor" ];
     # 書類フォルダへのアクセス確認でログイン直後の起動が止まらないようにする。

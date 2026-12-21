@@ -93,7 +93,7 @@
     # 鍵で入るセッションの既定のシェル。cmd では PowerShell の命令を渡すときの引用が崩れやすいので PowerShell 7 にする
     DefaultShell = 'C:\Program Files\PowerShell\7\pwsh.exe'
     # 管理者として受け入れる公開鍵。WSL の sshd (nixos/modules/sshd.nix の authorizedKeys) と同じものを置き、
-    # m1 の Conductor・Worker・人間が w1 の WSL に入るのと同じ鍵で Windows 本体にも入れるようにする。片方を変えたらもう片方も変える
+    # m1 の Worker と利用者が w1 の WSL に入るのと同じ鍵で Windows 本体にも入れるようにする。片方を変えたらもう片方も変える
     AuthorizedKeys = @(
       'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC94HxMTYyvTtGbNK8QZ8rGEa1aByeaHDxGZMGoVSoULHb9uQepL0f8NaTd6nbsmU0z54fEvWfDZ/45qoTuYfsizOPTfU5lHELBMrejVEkvmMRq4PM/8fA0Uw7QwYKH6Z+DyiEp6lYJ8Sp4TJmvgIVJagppAKahCAeTwNXalH5t4cLHtHeN7i2K9HL4rD5BcYcT6eBCENyZjXiDAzn9VrBXmoPUIxAoIdKfEutorTVRp1htNMxeI3WppNd0AYHO7G97k3oZhcFlhiJ/N9mO4n+jgW7zX2MY6azJwjqJz0lKM+vhInPJBSKReVD8khd5Wq8uGxBL0gI3H2d8Cqf1H17rjrnWIzi9VK6U0sThB9p2bK3/1gjJVaFIalx5tdL2cSgEZoqeeEu9jcZpWSJAo925ZqXbCFcFrvmnnqlPWPTgV/t8r9hOv20CwujmTKK3ugFpd/kocZqqVNId+HsuX/8jwObIVsMBJ3Rbg22ZHfG75gGyi+SYNyljFWtL5pRXTnM='
       'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICG+MrUfqhN3jNVj/+E6h8AAPQRBqkQd6CfH/uTwhsIu'
