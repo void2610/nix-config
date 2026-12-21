@@ -1,6 +1,7 @@
 {
   profile,
   config,
+  lib,
   pkgs,
   ...
 }:
@@ -194,8 +195,8 @@ in
     # Homebrew の宣言状態を再適用するたびに更新確認も走らせ、
     # brew 管理パッケージだけ古いまま残る運用ズレを防ぐため有効にする。
     onActivation.upgrade = true;
-    # upgrade の前に formula の API を取り直す。古い API のままだと依存先 (ffmpeg) だけが上がり、それに合わせて作り直された依存元 (opencv@4) が上がらず壊れる
-    onActivation.autoUpdate = true;
+    # bundle 内の自動更新は brew を起動し直し、その brew bundle が mas を見失って mas の app ごと失敗するため切る。API の取り直しは下の extraActivation で行う
+    onActivation.autoUpdate = false;
     # Homebrew の自動更新はログイン時などに勝手に走らせず、
     # darwin-rebuild のタイミングに更新契機を寄せて挙動を読みやすくする。
     global.autoUpdate = false;
@@ -205,6 +206,16 @@ in
     masApps = selected.masApps;
     taps = commonTaps ++ selected.taps;
   };
+
+  # upgrade の前に formula の API を取り直す。古い API のままだと依存先 (ffmpeg) だけが上がり、それに合わせて作り直された依存元 (opencv@4) が上がらず壊れる
+  # nix-darwin は固定名の activation script しか実行しないため extraActivation に載せる (brew bundle より前に走る)
+  system.activationScripts.extraActivation.text = lib.mkAfter ''
+    if [ -x ${config.homebrew.prefix}/bin/brew ]; then
+      echo >&2 "updating Homebrew API..."
+      # nix 管理の brew は git 管理外のため、API を取り直した後の update-report が必ず失敗する。取り直しは済んでいるので終了コードは見ない
+      /usr/bin/sudo --user=${config.system.primaryUser} --set-home ${config.homebrew.prefix}/bin/brew update --quiet || true
+    fi
+  '';
 
   # 非公式 tap の trust 登録を宣言管理する。Homebrew が trust.json を書き戻す際に nix store へのリンクを拒否するため、リンクでなく実ファイルとしてコピー配置する。
   home-manager.users.${config.system.primaryUser} =
