@@ -52,7 +52,7 @@
 
     # server の Muse だけを更新できるように、中継・監視・Runner と配布元の版を分ける。
     quartetto-muse = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=aeaa6acfab3640f09169aa71a56cc5efbb5c4c80";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=bf39a8498d30262cc50ac2dac1ea3f4a9394d3fa";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
