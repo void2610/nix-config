@@ -5,6 +5,7 @@
 - `server` (m1server) と `game` (M5、ホスト名 Macintosh) は、パスワードなしで `sudo /run/current-system/sw/bin/darwin-rebuild switch --flake ~/nix-config#<構成名>` を実行できる。SSH 越しでもそのまま適用する。
 - パスワードなしで許可しているのは darwin-rebuild だけ (`nix-darwin/modules/darwin-rebuild-sudo.nix`)。`sudo -n true` などほかのコマンドが失敗しても、rebuild できないと判断しない。
 - Quartetto の qt-muse・Runner・監視の版は `flake.nix` の `quartetto-muse`・`quartetto-runner`・`quartetto` の固定で決まる。`~/.local/bin` のリンクを手で張り替えず、固定を更新して rebuild する。
+- Quartetto の固定を変えた後の rebuild では、sudo の下の root が非公開の quartetto を ssh で取れず `Failed to fetch git repository` で止まる。先にユーザーのまま `nix flake archive ~/nix-config` で入力をストアへ取り込んでから rebuild する。
 - Muse のブラウザを操作する qt-muse は server だけに配る。game の Runner は ssh で m1server の qt-muse を呼ぶため、Muse の修正は server の rebuild で行き渡る。
 
 ## 最重要事項
