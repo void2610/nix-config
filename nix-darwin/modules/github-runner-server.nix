@@ -11,6 +11,16 @@ let
   # macOS の一般ユーザー運用に合わせて staff を使い、ローカル作業との権限差異を減らす。
   # 既存ファイルの group が環境で散らないよう、runner 関連ディレクトリも同じ group に揃える。
   runnerGroup = "staff";
+
+  # Change only the server runner while 2.339.1 is still pending in nixpkgs.
+  runnerPackageSource = builtins.fetchTree {
+    type = "github";
+    owner = "NixOS";
+    repo = "nixpkgs";
+    rev = "630f85a416ac9d0ae70c934318298a27307e482f";
+    narHash = "sha256-IOw+mmgMTExl0v4Puesu2NMTDfYQUYx/zu4NZXxQf50=";
+  };
+  runnerPackage = pkgs.callPackage (runnerPackageSource.outPath + "/pkgs/by-name/gi/github-runner/package.nix") { };
   # 並列実行のために同一マシン上へ常設する runner 名をここでまとめる。
   # runner を増減するときの差分をこの一覧だけに閉じ込め、設定漏れを防ぎやすくする。
   runnerNames = [
@@ -47,7 +57,7 @@ let
       # CI 実行待ちのたびに手動起動が必要だと常設 runner の意味が薄れるため有効化する。
       enable = true;
       # nixpkgs 側で Node 20 が削除され node24 のみ同梱になったため、override せずそのまま使う。
-      package = pkgs.github-runner;
+      package = runnerPackage;
       # nix-darwin の既定は node20 も含むが、nixpkgs の github-runner は node24 以外を assert で拒否するため絞る。
       nodeRuntimes = [ "node24" ];
       # 組織配下のリポジトリから共通で拾える runner にしたいので org URL を使う。
