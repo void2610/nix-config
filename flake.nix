@@ -46,13 +46,13 @@
 
     # 既存作業を分離する Runner を m5 だけで更新できるよう、中継や監視とは別に版を固定する。
     quartetto-runner = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=2baf274fe0f714f8521159c3c4b348acda370f3c";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=8ccad7e907df5c9139e56ee2f2230ea872244df1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     # server の Muse だけを更新できるように、中継・監視・Runner と配布元の版を分ける。
     quartetto-muse = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=2baf274fe0f714f8521159c3c4b348acda370f3c";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=8ccad7e907df5c9139e56ee2f2230ea872244df1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
