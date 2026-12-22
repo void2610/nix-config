@@ -136,7 +136,6 @@ let
         "discord"
         "obs"
         "sf-symbols"
-        "surge-xt"
         "sikarugir-app/sikarugir/sikarugir"
         "steam"
         "typeless"
@@ -214,8 +213,8 @@ in
       echo >&2 "updating Homebrew API..."
       # nix 管理の brew は git 管理外のため、API を取り直した後の update-report が必ず失敗する。取り直しは済んでいるので終了コードは見ない
       /usr/bin/sudo --user=${config.system.primaryUser} --set-home ${config.homebrew.prefix}/bin/brew update --quiet || true
-      # この 2 つは更新のときに管理者パスワードを求め、無人の rebuild が brew bundle ごと失敗する。版を留め、更新は人が brew unpin --cask してから行う
-      for cask in displaylink surge-xt; do
+      # displaylink は更新のときに管理者パスワードを求め、無人の rebuild が brew bundle ごと失敗する。版を留め、更新は人が brew unpin --cask してから行う
+      for cask in displaylink; do
         if [ -d "${config.homebrew.prefix}/Caskroom/$cask" ]; then
           /usr/bin/sudo --user=${config.system.primaryUser} --set-home ${config.homebrew.prefix}/bin/brew pin --cask "$cask" || true
         fi
