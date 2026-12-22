@@ -170,7 +170,10 @@ let
         "element"
         "unity-hub"
       ];
-      masApps = commonMasApps;
+      masApps = commonMasApps // {
+        # iOS 版のビルドと TestFlight への配信をこのマシンで行う。宣言しないと activation の zap がゴミ箱へ移すため、game と同じく明記する
+        "Xcode" = 497799835;
+      };
       taps = [ ];
     };
   };
