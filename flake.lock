@@ -234,11 +234,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797932108,
-        "narHash": "sha256-gCqO4fl+KVvVoibFaNOtpM32vVIf1iauyYTFtDeQa44=",
+        "lastModified": 1797945157,
+        "narHash": "sha256-KW47/orjFnI6VFrqjroMTxt/SpZY9Oi1Z0XtEu2vyjs=",
         "ref": "refs/heads/main",
-        "rev": "f7d93d65f86c58cf44305a3f31884394fdb6824b",
-        "revCount": 1386,
+        "rev": "37d5b32e954b18a12e8439fbf8e366be4bf90d42",
+        "revCount": 1393,
         "type": "git",
         "url": "ssh://git@github.com/void2610/quartetto.git"
       },
@@ -254,16 +254,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797932108,
-        "narHash": "sha256-gCqO4fl+KVvVoibFaNOtpM32vVIf1iauyYTFtDeQa44=",
+        "lastModified": 1797945157,
+        "narHash": "sha256-KW47/orjFnI6VFrqjroMTxt/SpZY9Oi1Z0XtEu2vyjs=",
         "ref": "refs/heads/main",
-        "rev": "f7d93d65f86c58cf44305a3f31884394fdb6824b",
-        "revCount": 1386,
+        "rev": "37d5b32e954b18a12e8439fbf8e366be4bf90d42",
+        "revCount": 1393,
         "type": "git",
         "url": "ssh://git@github.com/void2610/quartetto.git"
       },
       "original": {
-        "rev": "f7d93d65f86c58cf44305a3f31884394fdb6824b",
+        "rev": "37d5b32e954b18a12e8439fbf8e366be4bf90d42",
         "type": "git",
         "url": "ssh://git@github.com/void2610/quartetto.git"
       }
@@ -275,16 +275,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797932108,
-        "narHash": "sha256-gCqO4fl+KVvVoibFaNOtpM32vVIf1iauyYTFtDeQa44=",
+        "lastModified": 1797945157,
+        "narHash": "sha256-KW47/orjFnI6VFrqjroMTxt/SpZY9Oi1Z0XtEu2vyjs=",
         "ref": "refs/heads/main",
-        "rev": "f7d93d65f86c58cf44305a3f31884394fdb6824b",
-        "revCount": 1386,
+        "rev": "37d5b32e954b18a12e8439fbf8e366be4bf90d42",
+        "revCount": 1393,
         "type": "git",
         "url": "ssh://git@github.com/void2610/quartetto.git"
       },
       "original": {
-        "rev": "f7d93d65f86c58cf44305a3f31884394fdb6824b",
+        "rev": "37d5b32e954b18a12e8439fbf8e366be4bf90d42",
         "type": "git",
         "url": "ssh://git@github.com/void2610/quartetto.git"
       }

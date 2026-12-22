@@ -40,6 +40,8 @@ in
       QT_CONNECTION_FILE = "${homeDir}/.config/quartetto/connection.json";
       QT_RELAY_HOST = relay.host;
       QT_HUB_URL = relay.hubUrl;
+      # Console に Cloudflare の無料枠の使用量を出すため、Monitor が読み取りだけに使う。
+      QT_CLOUDFLARE_TOKEN_FILE = "/run/secrets/cloudflare_api_token";
     };
     StandardOutPath = logPath;
     StandardErrorPath = logPath;
