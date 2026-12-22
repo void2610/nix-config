@@ -131,6 +131,7 @@
           sops-nix
           nix-openclaw
           quartetto
+          quartetto-muse
           commonNixpkgsConfig
           commonOverlays
           ;

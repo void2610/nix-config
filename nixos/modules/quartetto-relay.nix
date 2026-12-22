@@ -3,16 +3,21 @@
 # launchd から systemd に置き換える。
 {
   config,
+  pkgs,
   quartettoRelayAgent,
   quartettoQtConnection,
   quartettoQtRelay,
+  quartettoQtMuse,
   ...
 }:
 let
   username = config.wsl.defaultUser;
   homeDir = config.users.users.${username}.home;
-  # WSL では Windows のマウントを経由せず、ローカルのビルドを参照する。
-  repoDir = "${homeDir}/Documents/GitHub/quartetto";
+  # NixOS には Playwright が探す /opt/google/chrome が無いので、nixpkgs の Chromium の場所を渡す。
+  qtMuse = pkgs.writeShellScriptBin "qt-muse" ''
+    export QT_MUSE_CHROME="${pkgs.chromium}/bin/chromium"
+    exec ${quartettoQtMuse}/bin/qt-muse "$@"
+  '';
 in
 {
   # WSL から端末を登録し、SSH の ProxyCommand で他の端末にも接続できるようにする。
@@ -23,12 +28,11 @@ in
 
   # NixOS の SSH は ssh_config.d を読まないので、利用ユーザーの設定から参照する。
   home-manager.users.${username} =
-    { config, ... }:
+    { ... }:
     {
       programs.ssh.includes = [ "${homeDir}/.ssh/quartetto/config" ];
-      # qt-muse は clone の build 物を直接指し、pull と build だけで新しい版に替わるようにする
-      home.file.".local/bin/qt-muse".source =
-        config.lib.file.mkOutOfStoreSymlink "${repoDir}/tools/qt-muse/dist/cli.js";
+      # Muse の操作はどの端末の Runner からもこの場所の qt-muse を呼ぶ。M1 は CI で混むと画面が 1 分以上開かないため、空いている w1 で動かす
+      home.file.".local/bin/qt-muse".source = "${qtMuse}/bin/qt-muse";
     };
 
   # 中継エージェントを常駐させる。落ちたときも systemd が起こし直し、

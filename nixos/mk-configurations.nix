@@ -5,6 +5,7 @@
   sops-nix,
   nix-openclaw,
   quartetto,
+  quartetto-muse,
   commonNixpkgsConfig,
   commonOverlays,
 }:
@@ -58,6 +59,8 @@ let
         quartettoRelayAgent = quartetto.packages.${cfg.system}.relay-agent;
         # 端末で鍵を引き換える CLI は中継と同じ版にそろえる
         quartettoQtConnection = quartetto.packages.${cfg.system}.qt-connection;
+        # Muse のブラウザは w1 で動かすので、固定した版の qt-muse を渡す
+        quartettoQtMuse = quartetto-muse.packages.${cfg.system}.qt-muse;
       };
       modules = [
         # flake 共通の nixpkgs 設定 (allowUnfree など) を NixOS 側でもそのまま使う。
