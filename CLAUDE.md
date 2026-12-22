@@ -6,7 +6,7 @@
 - パスワードなしで許可しているのは darwin-rebuild だけ (`nix-darwin/modules/darwin-rebuild-sudo.nix`)。`sudo -n true` などほかのコマンドが失敗しても、rebuild できないと判断しない。
 - Quartetto の qt-muse・Runner・監視の版は `flake.nix` の `quartetto-muse`・`quartetto-runner`・`quartetto` の固定で決まる。`~/.local/bin` のリンクを手で張り替えず、固定を更新して rebuild する。
 - Quartetto の固定を変えた後の rebuild では、sudo の下の root が非公開の quartetto を ssh で取れず `Failed to fetch git repository` で止まる。先にユーザーのまま `nix flake archive ~/nix-config` で入力をストアへ取り込んでから rebuild する。
-- Muse のブラウザを操作する qt-muse は server だけに配る。game の Runner は ssh で m1server の qt-muse を呼ぶため、Muse の修正は server の rebuild で行き渡る。
+- Muse のブラウザは w1 で動かす (`nixos/modules/quartetto-relay.nix`)。どの端末の Runner も ssh で w1 の `~/.local/bin/qt-muse` を呼ぶため、Muse の修正は `quartetto-muse` の固定を上げて w1 を `sudo nixos-rebuild switch --flake ~/nix-config#wsl` すれば行き渡る。M1 (16GB) は CI の Unity で混むと Muse の画面が 1 分以上開かないので、操作先にしない。
 
 ## 最重要事項
 

@@ -41,12 +41,12 @@ let
         # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m5"; }
-        # CLI はこの Mac で動かし、Muse の操作だけはログイン済みの m1 に送る
+        # CLI はこの Mac で動かし、Muse の操作だけはログイン済みの w1 に送る
         ../modules/quartetto-runner.nix
         {
           quartetto.runner.muse = {
-            host = "m1";
-            sshHost = "m1server";
+            host = "w1";
+            sshHost = "w1";
           };
         }
         # 書類フォルダの許可が CLI の版ごとに聞き直されないよう、版を含まない決まったパスに claude と agy を置く
