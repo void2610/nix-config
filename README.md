@@ -41,3 +41,11 @@ darwin-rebuild --rollback                    # ロールバック
 ```
 
 セットアップ手順は `BOOTSTRAP.md` を参照。
+
+## 宣言できない Mac の設定
+
+次の設定はシステム設定の画面で入れる。初期化した Mac では入れ直す。
+
+- Spotlight の「検索のプライバシー」（game）: `~/Documents/GitHub` と `~/UnrealEngine-*` を除外する。索引の 7 割をこのフォルダが占め、ファイルが変わるたびに CPU を使う。フォルダに置く `.metadata_never_index` は macOS 15 と 26 では効かない。隠しフォルダ（`~/.claude` など）は元から索引に入らない。
+- Apple Intelligence（game）: オフ。
+- アクセシビリティの「透明度を下げる」「視差効果を減らす」（game）: オン。`com.apple.universalaccess` への書き込みはフルディスクアクセスが要り、ssh からの rebuild が途中で止まるため、`system.defaults` には書かない。
