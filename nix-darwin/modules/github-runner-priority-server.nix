@@ -8,7 +8,8 @@
 let
   # トークンの持ち主とログの置き場を、ランナー (github-runner-server.nix) と同じユーザーにそろえる。
   username = config.system.primaryUser;
-  logPath = "${config.users.users.${username}.home}/Library/Logs/github-runner-priority.log";
+  homeDir = config.users.users.${username}.home;
+  logPath = "${homeDir}/Library/Logs/github-runner-priority.log";
 
   # 印の付け外しは GitHub 側の登録だけを変えるので、ランナーの起動し直しも実行中のジョブの中断も起きない。
   prioritize = pkgs.writeShellApplication {
@@ -28,11 +29,13 @@ in
     ProgramArguments = [ "${prioritize}/bin/github-runner-priority" ];
     # 登録トークンを読めるのは primaryUser だけなので、root ではなくそのユーザーで動かす。
     UserName = username;
-    # w1 が埋まってから m1 が拾うまでの待ちを短くする。API は 1 時間に 180 回ほどで、上限の 5000 回に余裕がある。
+    # w1 が埋まってから m1 が拾うまでの待ちを短くする。変化の無い問い合わせは API の上限に数えられないので、gh や Worker の分を減らさない。
     StartInterval = 20;
     RunAtLoad = true;
     # ランナーの登録に使うトークンで、印の付け外しもできる。
     EnvironmentVariables.TOKEN_FILE = config.sops.secrets.github_runner_void2610_org_token.path;
+    # 前回の応答の ETag。消えても、次の 1 回が上限に数えられるだけで動きは変わらない。
+    EnvironmentVariables.ETAG_FILE = "${homeDir}/Library/Caches/github-runner-priority.etag";
     # 切り替えたときと GitHub に接続できなかったときだけ書く。
     StandardOutPath = logPath;
     StandardErrorPath = logPath;

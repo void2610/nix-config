@@ -7,7 +7,10 @@ github() {
     -H 'Accept: application/vnd.github+json' "$@"
 }
 
-runners=$(github "$url?per_page=100")
+# 前回から変わっていなければ GitHub は本文の無い 304 を返し、その問い合わせは API の上限に数えられない
+runners=$(github --etag-compare "$ETAG_FILE" --etag-save "$ETAG_FILE.new" "$url?per_page=100")
+if [ -z "$runners" ]; then exit 0; fi
+
 open=$(jq '[.runners[] | select(.os == "Windows" and .status == "online" and (.busy | not)
   and any(.labels[]; .name == "unity"))] | length' <<<"$runners")
 take=false
@@ -24,3 +27,6 @@ jq -r --argjson take "$take" '.runners[] | select(.os == "macOS")
       echo "$(date '+%m/%d %H:%M:%S') w1 の空き ${open}、${name} は Unity の CI を引き受けない"
     fi
   done
+
+# 印の付け外しに失敗したら次の回でやり直せるよう、最後まで済んでから覚える
+mv "$ETAG_FILE.new" "$ETAG_FILE"
