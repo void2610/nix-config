@@ -14,8 +14,8 @@ nix eval --json "$repo#darwinConfigurations" --apply '
     assert builtins.map builtins.baseNameOf runner.ProgramArguments == [ "qt-runner" "--managed" ];
     assert runner.RunAtLoad && runner.KeepAlive && runner.AbandonProcessGroup;
     assert runner.ThrottleInterval >= 10 && runner.ExitTimeOut >= 30;
-    assert env.QT_RELAY_HOST == "m5" && env.QT_MUSE_CONTROL_HOST == "m1";
-    assert env.QT_MUSE_SSH_HOST == "m1server";
+    assert env.QT_RELAY_HOST == "m5" && env.QT_MUSE_CONTROL_HOST == "w1";
+    assert env.QT_MUSE_SSH_HOST == "w1";
     assert builtins.baseNameOf env.QT_CONNECTION_FILE == "connection.json";
     assert builtins.all (key: builtins.match ".*TOKEN.*" key == null) (builtins.attrNames env);
     true

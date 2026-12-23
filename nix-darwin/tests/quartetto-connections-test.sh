@@ -31,7 +31,7 @@ nix eval --json "$repo#darwinConfigurations" --apply '
     assert monitor.ThrottleInterval >= 10 && monitor.ExitTimeOut >= 30;
     assert env.QT_RELAY_HOST == "m1" && env.QT_HUB_URL == (relay "server").QT_HUB_URL;
     assert env.QT_CONNECTION_FILE == (relay "server").QT_CONNECTION_FILE;
-    assert builtins.all (key: builtins.match ".*TOKEN.*" key == null) (builtins.attrNames env);
+    assert builtins.filter (key: builtins.match ".*TOKEN.*" key != null) (builtins.attrNames env) == [ "QT_CLOUDFLARE_TOKEN_FILE" ];
     assert !(agents "work" ? quartetto-relay-agent);
     assert builtins.all (name:
       let env = relay name;
