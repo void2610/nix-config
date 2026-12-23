@@ -1,4 +1,4 @@
-# リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32。server と game 専用)
+# リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す (server と game 専用)
 { config, ... }:
 let
   username = config.system.primaryUser;

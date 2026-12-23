@@ -44,7 +44,7 @@ in
     wants = [ "sshd.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
-      # 本体は quartetto の flake が出す実行ファイル (RL-10)
+      # 本体は quartetto の flake が出す実行ファイル
       ExecStart = "${quartettoRelayAgent}/bin/quartetto-relay-agent";
       User = username;
       Restart = "always";

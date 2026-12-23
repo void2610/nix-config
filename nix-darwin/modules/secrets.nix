@@ -126,7 +126,7 @@ in
         "/bin/sh"
         "-c"
         ''
-          # sops-nix の secret 配置と race するため、最大 10 分ポーリングで待つ (FIX-28)。
+          # sops-nix の secret 配置と race するため、最大 10 分ポーリングで待つ。
           i=0
           while [ "$i" -lt 600 ] && [ ! -e /run/secrets/ssh_id_github_rsa ]; do
             /bin/sleep 1

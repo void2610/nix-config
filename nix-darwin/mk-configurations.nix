@@ -75,7 +75,7 @@ let
       inherit system;
       specialArgs = {
         profile = cfg.profile;
-        # quartetto の flake が出す中継エージェント (RL-10)。モジュールから使う
+        # quartetto の flake が出す中継エージェント。モジュールから使う
         quartettoRelayAgent = quartetto.packages.${system}.relay-agent;
         # 端末で鍵を引き換える CLI は中継と同じ版にそろえる
         quartettoQtConnection = quartetto.packages.${system}.qt-connection;
@@ -87,7 +87,7 @@ let
         # server の監視と SSH 経由の Runner が同じ Muse を使い、他のホストの版は変えない。
         quartettoQtMuse =
           (if configName == "server" then quartetto-muse else quartetto).packages.${system}.qt-muse;
-        # quartetto の flake が出す qt-gui-run (FIX-27)。モジュールから使う
+        # quartetto の flake が出す qt-gui-run。モジュールから使う
         quartettoQtGuiRun = quartetto.packages.${system}.qt-gui-run;
         # m1 から中継先への SSH で ProxyCommand を利用できるようにする。
         quartettoQtRelay = quartetto.packages.${system}.qt-relay;

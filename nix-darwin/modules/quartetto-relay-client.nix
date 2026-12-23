@@ -10,13 +10,13 @@ let
   homeDir = config.users.users.${username}.home;
 in
 {
-  # ssh の ProxyCommand は zsh -c で動き /etc/zshenv が PATH を作り直すため、作り直し後も残る ~/.local/bin に qt-relay を置く (RL-07)
+  # ssh の ProxyCommand は zsh -c で動き /etc/zshenv が PATH を作り直すため、作り直し後も残る ~/.local/bin に qt-relay を置く
   system.activationScripts.postActivation.text = lib.mkAfter ''
     /bin/mkdir -p ${homeDir}/.local/bin
     /bin/ln -sf ${quartettoQtRelay}/bin/qt-relay ${homeDir}/.local/bin/qt-relay
   '';
 
-  # ~/.ssh/config は sops の ssh_config で上書きされるため、RL-07 が書く中継の区画は別のファイルにし、ssh の全体設定から読ませる (FIX-37)
+  # ~/.ssh/config は sops の ssh_config で上書きされるため、中継の区画は別のファイルにし、ssh の全体設定から読ませる
   environment.etc."ssh/ssh_config.d/060-quartetto-relay.conf".text = ''
     Include ${homeDir}/.ssh/quartetto/config
   '';

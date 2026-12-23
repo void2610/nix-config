@@ -38,7 +38,7 @@ let
         ../modules/claude-desktop.nix
         # Tailscale SSH で外から入れるよう、GUI 版ではなく tailscaled 常駐にする。
         ../modules/tailscale.nix
-        # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m5
+        # quartetto の SSH 中継エージェント。この Mac の中継名は m5
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m5"; }
         # CLI はこの Mac で動かし、Muse の操作だけはログイン済みの w1 に送る
@@ -53,7 +53,7 @@ let
         homebrewCliFixedPath
         # 人間の Mac から ssh w1 / ssh m1server が追加オプション無しで通る ssh クライアント設定
         ../modules/human-ssh-client.nix
-        # リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
+        # リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す
         ../modules/darwin-rebuild-sudo.nix
       ];
     };
@@ -88,7 +88,7 @@ let
         ../modules/cloudflared-server.nix
         # Remote Control のコンピューターとして使うため、Claude デスクトップアプリを常駐させる
         ../modules/claude-desktop.nix
-        # quartetto の SSH 中継エージェント (RL-08)。この Mac の中継名は m1
+        # quartetto の SSH 中継エージェント。この Mac の中継名は m1
         ../modules/quartetto-relay.nix
         { quartetto.relay.host = "m1"; }
         # 書類フォルダの許可が CLI の版ごとに聞き直されないよう、版を含まない決まったパスに claude と agy を置く
@@ -103,7 +103,7 @@ let
         ../modules/quartetto-monitor.nix
         # w1 の Windows 本体に管理者として入る名前 (w1-win)。管理作業中に UAC の画面で止まらないようにする
         ../modules/w1-win-ssh.nix
-        # リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す (FIX-32)
+        # リモートからホストの設定を更新できるよう、darwin-rebuild だけをパスワードなしの sudo で許す
         ../modules/darwin-rebuild-sudo.nix
       ];
     };

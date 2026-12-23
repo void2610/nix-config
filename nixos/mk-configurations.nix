@@ -55,7 +55,7 @@ let
         profile = cfg.profile;
         # w1 の SSH から他の端末への中継を呼べるようにする。
         quartettoQtRelay = quartetto.packages.${cfg.system}.qt-relay;
-        # quartetto の flake が出す中継エージェント (RL-10)。モジュールから使う
+        # quartetto の flake が出す中継エージェント。モジュールから使う
         quartettoRelayAgent = quartetto.packages.${cfg.system}.relay-agent;
         # 端末で鍵を引き換える CLI は中継と同じ版にそろえる
         quartettoQtConnection = quartetto.packages.${cfg.system}.qt-connection;
