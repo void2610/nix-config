@@ -15,7 +15,7 @@ Nix は Windows 本体を管理できないため、Windows 側は `host.psd1` �
 - Unity Editor は `C:\Unity\Editors`。Program Files に置くと、版を足すたびに UAC が出るため使わない
 - Unity Hub 4 は MSIX で、headless のコマンドが単体の Unity CLI (`unity`、winget の `Unity.CLI`) に移った。Editor の導入はこちらで行う
 - Unity プロジェクトは Windows 側の NTFS (`C:\Users\izumi\Documents\GitHub\<repo>`) に置く。WSL 側に置くと Editor のファイル監視が効かない
-- ランナーは Mac (m1) と同じく 4 つ (`w1`、`w1-2`〜`w1-4`)。置き場は `C:\actions-runner`、`C:\actions-runner-2`〜`-4`、作業領域はそれぞれの下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
+- ランナーは 3 つ (`w1`、`w1-2`、`w1-3`)。置き場は `C:\actions-runner`、`C:\actions-runner-2`、`C:\actions-runner-3`、作業領域はそれぞれの下の `_work`。Library が残るので、2 回目以降のテストは再インポートなしで速い
 - 予定のタスクと WSL の `unity-open` が読むスクリプトは `%USERPROFILE%\.local\share\winhost`。`apply-user.ps1` が clone の `windows/` から写す (`lib.ps1`・`host.psd1`・`dialog-rules.psd1`・`unity-open.ps1`・`tasks\*.ps1`)。clone を直接読ませると、Worker の開始や後片付けが clone の枝を切り替えたときにスクリプトが消え、次のログオンからタスクが動かなくなるため。`windows/` を直したら `apply-user.ps1` を流し直す
 - liminal-cli の Windows 版 (`C:\Unity\liminal\liminal.exe`、host.psd1 の `Liminal`) も uloop と同じく固定パスに置き、WSL から interop で起こす
 - Windows 版の Node (`C:\Unity\node`、host.psd1 の `Node`) は公式の zip を利用ユーザーの権限で置く。uloop V2 のプロジェクト (uLoopMCP 2.x) では、uloop の dispatcher が Windows 側の `npm.cmd` で uloop-cli を起こすため要る
@@ -109,7 +109,7 @@ Unity のテストは `runs-on: [self-hosted, unity]` で選ぶ。w1 に空き�
 
 ## RAM
 
-16GB を Unity Editor (常駐)、CI の Unity (バッチ)、WSL で分け合う。WSL は `.wslconfig` で 6GB に制限している。CI と Worker が同時に重い処理をすると足りなくなりうるので、詰まるようなら WSL の上限か、ランナーの同時実行を見直す。
+16GB を Unity Editor (常駐)、CI の Unity (バッチ)、WSL で分け合う。WSL は `.wslconfig` で 6GB に制限している。CI の Unity は 1 つで約 3GB を使うので、ランナーは 3 つにしている (4 つ目を動かすと、全部のテストが約 2 倍の時間になる)。CI と Worker が同時に重い処理をすると足りなくなりうるので、詰まるようなら WSL の上限か、ランナーの同時実行を見直す。
 
 ## 人の操作が要るもの
 
