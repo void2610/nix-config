@@ -46,7 +46,7 @@
 
     # Runner を m5 だけで更新できるよう、中継や監視とは別に版を固定する。
     quartetto-runner = {
-      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=1791dde4d7da90c0d4d62c291e5a3d0d9efc6dfc";
+      url = "git+ssh://git@github.com/void2610/quartetto.git?rev=9101269916349183a5cbf2298a971a518e65f32d";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
