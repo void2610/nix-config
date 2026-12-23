@@ -103,6 +103,8 @@ Editor を手で止めておきたいときは `%USERPROFILE%\.local\state\winho
 - Windows では `-logFile -` で標準出力に出せないので、ファイルに書いてから表示する
 - game-ci の公式アクションは Linux コンテナ前提なので使えない
 
+Unity のテストは `runs-on: [self-hosted, unity]` で選ぶ。w1 に空きがあれば w1、無ければ m1 で動く (`nix-darwin/modules/github-runner-priority-server.nix`)。WebGL のビルドは、モジュールの入っている m1 だけで動かす。
+
 ランナーは組織 (`void2610-org`) スコープで、Mac のランナーと同じ Default グループに登録する。Default グループは public リポジトリ (void-red) にも開いたままにしている (2026-12-03 に判断)。そのため public リポジトリの fork PR が workflow を書き換えて `runs-on: self-hosted` を指定すると、任意のコードがこの機械で走りうる。外部からの PR を受けるようになったら、Runner groups の「Allow public repositories」を切るか、fork PR の workflow 実行に承認を必須にする。
 
 ## RAM

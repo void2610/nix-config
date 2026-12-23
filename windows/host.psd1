@@ -116,7 +116,8 @@
     Name = 'w1'
     # Mac (m1) と同じく 4 つを同時に動かす。2 つ目以降は名前に -2 から、置き場に -2 から番号を付ける (w1-2、C:\actions-runner-2)
     Count = 4
-    # workflow 側は runs-on: [self-hosted, windows, unity] で選ぶ
+    # workflow 側は runs-on: [self-hosted, unity] で選ぶ。w1 に空きがあれば w1、無ければ m1 で動く (nix-darwin/modules/github-runner-priority-server.nix)。
+    # Windows でしか動かないものだけ [self-hosted, windows, unity] にする
     Labels = 'windows,x64,unity'
   }
 }

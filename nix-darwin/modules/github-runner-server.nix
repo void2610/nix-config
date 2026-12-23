@@ -85,7 +85,8 @@ let
         "macos"
         "apple-silicon"
         "m1server-pool"
-        # Unity の CI は OS を問わず self-hosted と unity で拾う。w1 が止まっても m1 で回るようにする
+        # Unity の CI は OS を問わず self-hosted と unity で拾う。w1 が止まっても m1 で回るようにする。
+        # w1 に空きがある間は、github-runner-priority-server.nix がこの印を外して w1 に先に回す
         "unity"
       ];
 
