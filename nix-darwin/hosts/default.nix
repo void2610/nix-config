@@ -74,6 +74,8 @@ let
         ../modules/tailscale.nix
         ../modules/power-server.nix
         ../modules/github-runner-server.nix
+        # OS を問わない Unity の CI を w1 に先に回し、m1 は w1 が埋まったときと止まったときだけ拾う
+        ../modules/github-runner-priority-server.nix
         # runner の Unity は WindowServer が必要なので、コンソールがロック / ログインウィンドウにならないよう固定する。
         ../modules/console-session-server.nix
         # CI の Unity が Licensing Client を spawn して runner の stdio を掴む事故を防ぐため、ログイン時に先に常駐させる
