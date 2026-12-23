@@ -42,7 +42,17 @@ let
           log "${cli.brewBinary} が見つからないため写しません"
           exit 0
         fi
+        # Homebrew が付けるダウンロードの印が残ると、launchd から起動した CLI が確認の画面で止まったままになる。Apple の公証を確かめたものだけ印を外す
+        clear_download_mark() {
+          /usr/bin/xattr -p com.apple.quarantine "$1" >/dev/null 2>&1 || return 0
+          if /usr/bin/codesign --verify --strict --check-notarization -R='notarized' "$1" 2>/dev/null; then
+            /usr/bin/xattr -d com.apple.quarantine "$1"
+          else
+            log "$1 の公証を確かめられず、ダウンロードの印を残しました"
+          fi
+        }
         if /usr/bin/cmp -s "$src" ${fixedBinary}; then
+          clear_download_mark ${fixedBinary}
           exit 0
         fi
         /bin/mkdir -p ${fixedDir}
@@ -55,6 +65,7 @@ let
           log "$src の写しの署名を確かめられず、差し替えませんでした"
           exit 1
         fi
+        clear_download_mark "$tmp"
         # 動いている本体は古い中身を開いたまま動き続けられるよう、上書きでなく名前の付け替えで差し替える
         /bin/mv -f "$tmp" ${fixedBinary}
         log "$src を ${fixedBinary} に写しました"
