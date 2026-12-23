@@ -16,9 +16,9 @@ nix eval --json "$repo#darwinConfigurations" --apply '
     muse = builtins.head (builtins.split ":" env.PATH);
     link = "/bin/ln -sfn ${muse}/qt-muse ${env.HOME}/.local/bin/qt-muse";
   in
-    # 各端末の担当分と Worker プラグインの更新だけをログイン時に実行する。
-    assert jobs "server" == [ "quartetto-monitor" "quartetto-relay-agent" "quartetto-worker-plugin" ];
-    assert jobs "game" == [ "quartetto-relay-agent" "quartetto-runner" "quartetto-worker-plugin" ];
+    # 各端末の担当分だけをログイン時に実行する。
+    assert jobs "server" == [ "quartetto-monitor" "quartetto-relay-agent" ];
+    assert jobs "game" == [ "quartetto-relay-agent" "quartetto-runner" ];
     assert jobs "work" == [ ];
     # ログインシェルからの SSH 中継も引き続き利用できること。
     assert builtins.replaceStrings [ "/bin/qt-relay " ] [ "" ] activation != activation;

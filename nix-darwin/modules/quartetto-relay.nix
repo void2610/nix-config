@@ -105,51 +105,5 @@ in
         StandardErrorPath = "${homeDir}/Library/Logs/quartetto-relay-agent.log";
       };
     };
-
-    # (5) quartetto-worker を利用ユーザーに入れる (FIX-30 (1b), R-36)。
-    # ローカルの Worker セッションで W-05 などの規律を効かせるため、marketplace
-    # (void2610/quartetto) の最新の quartetto-worker をログイン時にユーザー単位で入れ直す。
-    # marketplace の取得は GitHub への SSH を使うため、鍵の末尾改行の修正
-    # (fix-ssh-key-newline) と競合したら間を置いてやり直す。
-    launchd.user.agents.quartetto-worker-plugin = {
-      serviceConfig = {
-        ProgramArguments = [
-          "/bin/sh"
-          "-c"
-          ''
-            # gh は利用ユーザーのプロファイルにあり、非公開の marketplace の取得で git の認証に使う
-            export PATH="/opt/homebrew/bin:/etc/profiles/per-user/${username}/bin:${homeDir}/.local/node24/bin:/usr/bin:/bin"
-            CLAUDE=/opt/homebrew/bin/claude
-            # claude.ai から同期された quartetto-worker@synced と取り違えないよう、marketplace 付きの ID で見る
-            PLUGIN=quartetto-worker@quartetto
-            [ -x "$CLAUDE" ] || exit 0
-            for attempt in 1 2 3 4 5; do
-              refreshed=0
-              if "$CLAUDE" plugin marketplace list 2>/dev/null | grep -q "quartetto"; then
-                "$CLAUDE" plugin marketplace update quartetto >/dev/null 2>&1 && refreshed=1
-              else
-                "$CLAUDE" plugin marketplace add void2610/quartetto >/dev/null 2>&1 && refreshed=1
-              fi
-              if [ "$refreshed" = 1 ]; then
-                # plugin.json の version が変わらないため plugin update は新しいコミットを取らない。入れ直して最新にする
-                if "$CLAUDE" plugin list 2>/dev/null | grep -q "$PLUGIN"; then
-                  "$CLAUDE" plugin uninstall "$PLUGIN" --scope user >/dev/null 2>&1
-                fi
-                "$CLAUDE" plugin install "$PLUGIN" --scope user >/dev/null 2>&1
-                if "$CLAUDE" plugin list 2>/dev/null | grep -q "$PLUGIN"; then
-                  exit 0
-                fi
-              fi
-              /bin/sleep 30
-            done
-            exit 0
-          ''
-        ];
-        RunAtLoad = true;
-        StandardOutPath = "${homeDir}/Library/Logs/quartetto-worker-plugin.log";
-        StandardErrorPath = "${homeDir}/Library/Logs/quartetto-worker-plugin.log";
-      };
-    };
-
   };
 }
