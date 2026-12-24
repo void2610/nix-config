@@ -46,6 +46,8 @@ darwin-rebuild --rollback                    # ロールバック
 
 次の設定はシステム設定の画面で入れる。初期化した Mac では入れ直す。
 
-- Spotlight の「検索のプライバシー」（game）: `~/Documents/GitHub` と `~/UnrealEngine-*` を除外する。索引の 7 割をこのフォルダが占め、ファイルが変わるたびに CPU を使う。フォルダに置く `.metadata_never_index` は macOS 15 と 26 では効かない。隠しフォルダ（`~/.claude` など）は元から索引に入らない。
-- Apple Intelligence（game）: オフ。
-- アクセシビリティの「透明度を下げる」「視差効果を減らす」（game）: オン。`com.apple.universalaccess` への書き込みはフルディスクアクセスが要り、ssh からの rebuild が途中で止まるため、`system.defaults` には書かない。
+- Spotlight の「検索のプライバシー」: `~/Documents/GitHub` と、game は `~/UnrealEngine-*`、server は `~/ActionsRunner`（CI の作業場所）を除外する。索引の大半をこれらのフォルダが占め、ファイルが変わるたびに CPU を使う。フォルダに置く `.metadata_never_index` は macOS 15 と 26 では効かない。隠しフォルダ（`~/.claude` など）は元から索引に入らない。
+- Apple Intelligence: オフ。
+- アクセシビリティの「透明度を下げる」「視差効果を減らす」: オン。`com.apple.universalaccess` への書き込みはフルディスクアクセスが要り、ssh からの rebuild が途中で止まるため、`system.defaults` には書かない。
+
+ssh から入れるときは、`open -g` で設定画面を裏で開き、System Events で部品を 1 段ずつたどって押す（`entire contents` でまとめて読むと、負荷が高いときに応答が返らない）。前面のアプリは変わらない。フォルダの選択だけはキー入力が要るので、その間だけ設定画面を前に出す。
