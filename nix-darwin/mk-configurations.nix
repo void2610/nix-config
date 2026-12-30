@@ -15,11 +15,23 @@ let
   # ホスト固有の値と profile 対応はここから取得する。
   hostDefs = import ./hosts/default.nix;
 
+  # nixpkgs PR #607718 が未マージのため、LLVM の厳しいポインタ型チェックで落ちる gfxstream 0.1.2 の Darwin ビルドを直す。
+  # colima の依存経路 (colima -> krunkit -> libkrun-efi -> rutabaga_gfx -> gfxstream) に含まれ、game・server 双方で必要になる。
+  # PR #607718 が入った nixpkgs へ更新したら、この overlay は外す。
+  gfxstreamDarwinFixOverlay = final: prev: {
+    gfxstream = prev.gfxstream.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + prev.lib.optionalString prev.stdenv.hostPlatform.isDarwin ''
+        substituteInPlace host/gl/glestranslator/EGL/MacNative.m \
+          --replace-fail 'IOSurfaceRef* surface = (IOSurfaceRef*)iosurface;' 'IOSurfaceRef surface = (IOSurfaceRef)iosurface;'
+      '';
+    });
+  };
+
   # darwinSystem 側でも flake 共通の nixpkgs 設定をそのまま使う。
   nixpkgsModule = {
     nixpkgs = {
       config = commonNixpkgsConfig;
-      overlays = commonOverlays;
+      overlays = commonOverlays ++ [ gfxstreamDarwinFixOverlay ];
     };
   };
 

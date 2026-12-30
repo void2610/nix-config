@@ -57,6 +57,8 @@ let
   ];
 
   desktopCasks = commonCasks ++ [
+    # nixpkgs 版の配布元 (henrikruscon/alcove-releases) が 404 になったため Homebrew Cask へ移行。ノッチ用途で server には不要なため desktopCasks に置く
+    "alcove"
     "alt-tab"
     "appcleaner"
     "arc"

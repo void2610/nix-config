@@ -37,7 +37,7 @@ in
 {
   home.packages = with pkgs; [
     age
-    alcove
+    # alcove は配布元の GitHub リポジトリが 404 になったため、nix-darwin/modules/homebrew.nix の desktopCasks へ移行済み
     # melchior の CI (clang-format-22) と整形の判定をそろえる
     llvmPackages_22.clang-tools
     cmake
